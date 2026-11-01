@@ -31,7 +31,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: 📦 Install Node dependencies
-        run: npm install --legacy-peer-deps
+        run: |
+          rm -rf ~/.npm
+          npm install --legacy-peer-deps --force --no-audit --no-fund
 
       - name: 🔨 Build Vite web app
         run: npm run build

@@ -65,7 +65,14 @@ export async function generateSmartFuelHighlights(
   }
 
   try {
-    const ai = new GoogleGenAI({});
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
     const prompt = `You are a precision Zippo fuel tracking AI assistant.
 Analyze these metrics and output EXACTLY 2 or 3 short bullet highlights.
 CRITICAL RULES:
@@ -84,7 +91,7 @@ Metrics:
 - Filter Period: ${data.period}`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       contents: prompt,
     });
 

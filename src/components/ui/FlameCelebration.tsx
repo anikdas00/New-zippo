@@ -53,13 +53,13 @@ export const FlameCelebration: React.FC<FlameCelebrationProps> = ({
           <motion.div
             initial={{ scale: 0.4, opacity: 0, y: 25 }}
             animate={{
-              scale: [0.4, 1.12, 1],
+              scale: 1,
               opacity: 1,
               y: 0,
               transition: {
                 type: 'spring',
-                stiffness: 420,
-                damping: 24
+                stiffness: 450,
+                damping: 22
               }
             }}
             exit={{

@@ -45,6 +45,66 @@ jobs:
             rm -rf android
             npx cap add android
           fi
+
+          mkdir -p android/app/src/main/java/com/zipporefilltracker/app
+          cat << 'EOF' > android/app/src/main/java/com/zipporefilltracker/app/MainActivity.java
+package com.zipporefilltracker.app;
+
+import android.os.Bundle;
+import com.getcapacitor.BridgeActivity;
+import io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(FirebaseAuthenticationPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}
+EOF
+
+          cat << 'EOF' > android/app/google-services.json
+{
+  "project_info": {
+    "project_number": "597398169405",
+    "project_id": "gen-lang-client-0325979775",
+    "storage_bucket": "gen-lang-client-0325979775.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:597398169405:android:zipporefilltracker",
+        "android_client_info": {
+          "package_name": "com.zipporefilltracker.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "597398169405-91h3gt27terncn44seifio8se9j37nrc.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdh0cqUFa4UVP-OaISmVa7pqU-_ll5Jso"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "597398169405-91h3gt27terncn44seifio8se9j37nrc.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
+EOF
+
           npx cap sync android
 
       - name: 🔑 Grant execute permission for gradlew

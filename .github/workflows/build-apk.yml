@@ -36,26 +36,35 @@ jobs:
       - name: 🔨 Build Vite web app
         run: npm run build
 
-      - name: 📱 Sync Capacitor Android
+      - name: 📱 Prepare & Sync Capacitor Android
         run: |
-          if [ ! -d "android" ]; then
-            echo "Android directory not found. Initializing Capacitor Android..."
+          if [ ! -f "android/gradlew" ]; then
+            echo "Gradle wrapper not found. Generating fresh Android platform..."
+            rm -rf android
             npx cap add android
           fi
           npx cap sync android
 
       - name: 🔑 Grant execute permission for gradlew
-        run: chmod +x android/gradlew
+        run: |
+          if [ -f "android/gradlew" ]; then
+            chmod +x android/gradlew
+          fi
 
       - name: ⚙️ Build Debug APK
         run: |
           cd android
-          ./gradlew assembleDebug --stacktrace
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: 📤 Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: zippo-refill-tracker-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30

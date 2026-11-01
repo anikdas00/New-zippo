@@ -60,7 +60,7 @@ git push -u origin main
 ---
 
 ## ⚙️ Workflow-এ যা যা স্বয়ংক্রিয়ভাবে ঘটে:
-- **Node.js 20** ও প্যাকেজসমূহ ইনস্টল
+- **Node.js 22** ও প্যাকেজসমূহ ইনস্টল
 - Vite ফ্রন্টএন্ড প্রোডাকশন বিল্ড (`npm run build`)
 - Capacitor Android প্রজেক্ট সিঙ্ক (`npx cap sync android`)
 - **Java 21 (Temurin)** এবং Gradle কনফিগারেশন

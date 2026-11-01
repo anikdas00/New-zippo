@@ -1,0 +1,150 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  signInWithCredential,
+  signOut as firebaseSignOut
+} from 'firebase/auth';
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  getFirestore,
+  Firestore,
+  doc,
+  getDocFromServer
+} from 'firebase/firestore';
+import { Capacitor } from '@capacitor/core';
+import firebaseConfig from '../firebase-applet-config.json';
+
+// Initialize Firebase App
+export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+
+// Initialize Firestore with Offline Persistence
+let firestoreInstance: Firestore;
+try {
+  firestoreInstance = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager()
+    })
+  }, (firebaseConfig as any).firestoreDatabaseId);
+} catch {
+  // In case of hot re-evaluation or multi-tab fallback
+  firestoreInstance = getFirestore(app, (firebaseConfig as any).firestoreDatabaseId);
+}
+
+export const db = firestoreInstance;
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Skill requirement: Firestore Error Handling
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+  };
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// Test Connection on boot (Skill Requirement)
+export async function testConnection(): Promise<boolean> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.warn("Firestore client is offline, using local persistent cache.");
+    }
+    return false;
+  }
+}
+
+// Cross-Platform Sign in with Google (Web, PWA & Capacitor Android)
+export async function signInWithGoogleUniversal(): Promise<void> {
+  // Check if running inside Android native Capacitor container
+  const isNative = typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform();
+
+  if (isNative) {
+    try {
+      // In Android native WebView: Google blocks web popups/redirects.
+      // Use @capacitor-firebase/authentication plugin
+      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+      const result = await FirebaseAuthentication.signInWithGoogle({
+        skipNativeAuth: true
+      });
+
+      const idToken = result.credential?.idToken;
+      if (!idToken) {
+        throw new Error("No idToken returned from Android native Google Sign-In.");
+      }
+
+      const credential = GoogleAuthProvider.credential(idToken);
+      await signInWithCredential(auth, credential);
+      return;
+    } catch (err: any) {
+      console.error("Native Google sign-in failed:", err);
+      const code = err?.code || err?.message || 'unknown';
+      if (String(err?.message || '').includes('10')) {
+        throw new Error(`Developer error (code 10): This app's SHA-1 certificate is not registered in Firebase console.`);
+      }
+      throw new Error(`Android Google Sign-In failed [code: ${code}]: ${err.message || 'Please check Google Play services.'}`);
+    }
+  }
+
+  // Browser and Installed PWA: Try popup first, fall back to redirect if popup is blocked
+  try {
+    await signInWithPopup(auth, googleProvider);
+  } catch (err: any) {
+    console.warn("Popup sign-in encounter:", err);
+    if (
+      err.code === 'auth/popup-blocked' ||
+      err.code === 'auth/popup-closed-by-user' ||
+      err.code === 'auth/cancelled-popup-request'
+    ) {
+      // Fallback to redirect
+      await signInWithRedirect(auth, googleProvider);
+    } else {
+      throw err;
+    }
+  }
+}
+
+export async function signOutUser(): Promise<void> {
+  if (typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform()) {
+    try {
+      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+      await FirebaseAuthentication.signOut().catch(() => {});
+    } catch {}
+  }
+  await firebaseSignOut(auth);
+}

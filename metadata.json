@@ -1,0 +1,6 @@
+{
+  "name": "Zippo Refill Tracker",
+  "description": "A precision personal lighter fuel tracker and service log with Google sync, offline persistence, and smart fuel insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

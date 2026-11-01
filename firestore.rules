@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Server connection probe on boot
+    match /test/{testId} {
+      allow read: if true;
+    }
+
+    // User document and all nested private subcollections
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      // Refill logs subcollection
+      match /refills/{refillId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Fuel bottles subcollection
+      match /bottles/{bottleId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Maintenance service subcollection
+      match /services/{serviceId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Settings subcollection (e.g. layout)
+      match /settings/{settingId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+  }
+}

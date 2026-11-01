@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile and personal preferences for Zippo Refill Tracker",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "defaultRefillAmount": { "type": "number" },
+        "currencySymbol": { "type": "string", "maxLength": 8 },
+        "monthlyBudget": { "type": "number" },
+        "motionEnabled": { "type": "boolean" },
+        "weeklyServiceEnabled": { "type": "boolean" },
+        "weeklyServiceDay": { "type": "number" },
+        "weeklyServiceTime": { "type": "string", "maxLength": 8 },
+        "remindersCount": { "type": "number" },
+        "aiEnabled": { "type": "boolean" },
+        "bottlePassword": { "type": "string", "maxLength": 64 },
+        "sectionOrder": { "type": "array" },
+        "activeBottleId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id"]
+    },
+    "RefillLog": {
+      "title": "RefillLog",
+      "description": "Log of an individual lighter fuel refill event",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "bottleId": { "type": "string", "maxLength": 128 },
+        "bottleName": { "type": "string", "maxLength": 128 },
+        "amountMl": { "type": "number" },
+        "timestamp": { "type": "string" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "amountMl", "timestamp"]
+    },
+    "FuelBottle": {
+      "title": "FuelBottle",
+      "description": "Fuel bottle inventory item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string", "maxLength": 128 },
+        "brand": { "type": "string", "maxLength": 64 },
+        "totalCapacityMl": { "type": "number" },
+        "currentLevelMl": { "type": "number" },
+        "pricePaid": { "type": "number" },
+        "purchaseDate": { "type": "string", "maxLength": 32 },
+        "isArchived": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "name", "totalCapacityMl", "currentLevelMl"]
+    },
+    "MaintenanceLog": {
+      "title": "MaintenanceLog",
+      "description": "Zippo maintenance and service history record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "serviceDate": { "type": "string" },
+        "flintReplaced": { "type": "boolean" },
+        "wickTrimmed": { "type": "boolean" },
+        "rayonRepacked": { "type": "boolean" },
+        "feltPadInspected": { "type": "boolean" },
+        "chimneyCleaned": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "serviceDate"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and app settings"
+    },
+    "/users/{userId}/refills/{refillId}": {
+      "schema": { "$ref": "#/entities/RefillLog" },
+      "description": "User refill entries"
+    },
+    "/users/{userId}/bottles/{bottleId}": {
+      "schema": { "$ref": "#/entities/FuelBottle" },
+      "description": "User fuel bottles inventory"
+    },
+    "/users/{userId}/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/MaintenanceLog" },
+      "description": "User weekly service records"
+    }
+  }
+}

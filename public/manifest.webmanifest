@@ -1,0 +1,18 @@
+{
+  "name": "Zippo Refill Tracker",
+  "short_name": "Zippo Tracker",
+  "description": "A precision personal lighter fuel tracker and service log with Google sync, offline persistence, and smart fuel insights.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#f97316",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

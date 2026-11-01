@@ -1,0 +1,208 @@
+import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { DataProvider, useData } from './context/DataContext';
+import { ToastProvider } from './context/ToastContext';
+import { Header } from './components/Header';
+import { LoginView } from './components/LoginView';
+import { HomeView } from './components/views/HomeView';
+import { PWAInstallBanner } from './components/PWAInstallBanner';
+import { WelcomeWizard } from './components/WelcomeWizard';
+import { LogRefillModal } from './components/LogRefillModal';
+import { FlameCelebration } from './components/ui/FlameCelebration';
+import { SkeletonShimmer } from './components/ui/CardMotion';
+import { ActiveView } from './types';
+import { Capacitor } from '@capacitor/core';
+import { initCapacitorPlatform } from './utils/capacitorInit';
+import { motion, AnimatePresence } from 'framer-motion';
+
+// Lazy-load heavier views for instant startup and optimal memory
+const SmartInsightsView = lazy(() =>
+  import('./components/views/SmartInsightsView').then((m) => ({ default: m.SmartInsightsView }))
+);
+const BottlesView = lazy(() =>
+  import('./components/views/BottlesView').then((m) => ({ default: m.BottlesView }))
+);
+const ServiceView = lazy(() =>
+  import('./components/views/ServiceView').then((m) => ({ default: m.ServiceView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+
+function MainApp() {
+  const { user, loading } = useAuth();
+  const { profile, bottles, celebration, dismissCelebration } = useData();
+  const { effectiveTheme } = useTheme();
+  const [activeView, setActiveView] = useState<ActiveView>('home');
+
+  // Welcome wizard for first launch
+  const [showWelcome, setShowWelcome] = useState(false);
+  const [openLogFromWelcome, setOpenLogFromWelcome] = useState(false);
+
+  // Sync native Android status bar, splash screen, and theme
+  useEffect(() => {
+    initCapacitorPlatform(effectiveTheme === 'dark');
+  }, [effectiveTheme]);
+
+  useEffect(() => {
+    if (user && profile) {
+      if (profile.setupCompleted !== true && bottles.length === 0) {
+        setShowWelcome(true);
+      }
+    }
+  }, [user, profile, bottles.length]);
+
+  // Handle Android back button & browser popstate navigation
+  // Requirement: "The Android back button/gesture closes the dropdown or dialog first, then goes from a sub-page back to Home, and only then exits the app."
+  useEffect(() => {
+    const handlePopState = () => {
+      if (activeView !== 'home') {
+        setActiveView('home');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+
+    // Capacitor Native Android back button listener
+    let cleanupCapacitorListener: (() => void) | undefined;
+    if (typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform()) {
+      import('@capacitor/app').then(({ App }) => {
+        const listener = App.addListener('backButton', () => {
+          if (activeView !== 'home') {
+            setActiveView('home');
+          } else {
+            App.exitApp();
+          }
+        });
+        cleanupCapacitorListener = () => {
+          listener.then((l) => l.remove()).catch(() => {});
+        };
+      }).catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (cleanupCapacitorListener) cleanupCapacitorListener();
+    };
+  }, [activeView]);
+
+  const handleNavigate = (view: ActiveView) => {
+    if (view !== activeView) {
+      if (view !== 'home' && activeView === 'home') {
+        window.history.pushState({ view }, '');
+      }
+      setActiveView(view);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-3 border-amber-500 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            Connecting Zippo Fuel Tracker...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginView />;
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col antialiased">
+      {/* Fixed Sticky Header */}
+      <Header activeView={activeView} onNavigate={handleNavigate} />
+
+      {/* Main View Container with smooth transition */}
+      <main className="flex-1 w-full max-w-md mx-auto px-4 pt-4 pb-8">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeView}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="w-full"
+          >
+            <Suspense
+              fallback={
+                <div className="space-y-4 pt-2">
+                  <SkeletonShimmer className="h-14 w-full" />
+                  <SkeletonShimmer className="h-44 w-full" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <SkeletonShimmer className="h-24 w-full" />
+                    <SkeletonShimmer className="h-24 w-full" />
+                  </div>
+                </div>
+              }
+            >
+              {activeView === 'home' && <HomeView onNavigate={handleNavigate} />}
+              {activeView === 'insights' && (
+                <SmartInsightsView
+                  onBack={() => handleNavigate('home')}
+                  onNavigateSettings={() => handleNavigate('settings')}
+                />
+              )}
+              {activeView === 'bottles' && <BottlesView />}
+              {activeView === 'service' && <ServiceView />}
+              {activeView === 'layout' && (
+                <HomeView
+                  onNavigate={handleNavigate}
+                  isLayoutMode={true}
+                  onExitLayoutMode={() => handleNavigate('home')}
+                />
+              )}
+              {activeView === 'settings' && <SettingsView />}
+            </Suspense>
+          </motion.div>
+        </AnimatePresence>
+      </main>
+
+      {/* Flame & Spark Celebration Burst when Refill is Logged */}
+      <FlameCelebration
+        isOpen={celebration.isOpen}
+        onComplete={dismissCelebration}
+        message={celebration.message}
+        subMessage={celebration.subMessage}
+      />
+
+      {/* Welcome Wizard on First Launch */}
+      <WelcomeWizard
+        isOpen={showWelcome}
+        onFinish={() => setShowWelcome(false)}
+        onOpenLogRefill={() => setOpenLogFromWelcome(true)}
+      />
+
+      {/* Direct Log Refill from Onboarding */}
+      {openLogFromWelcome && (
+        <LogRefillModal
+          isOpen={true}
+          onClose={() => setOpenLogFromWelcome(false)}
+        />
+      )}
+
+      {/* PWA Home Screen Install Banner */}
+      <PWAInstallBanner />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AuthProvider>
+        <DataProvider>
+          <ToastProvider>
+            <MainApp />
+          </ToastProvider>
+        </DataProvider>
+      </AuthProvider>
+    </ThemeProvider>
+  );
+}

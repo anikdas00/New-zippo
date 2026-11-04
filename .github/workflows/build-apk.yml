@@ -71,7 +71,12 @@ public class MainActivity extends BridgeActivity {
 }
 EOF
 
-          cat << 'EOF' > android/app/google-services.json
+          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
+            echo "Writing google-services.json from GitHub Secrets..."
+            echo "${{ secrets.GOOGLE_SERVICES_JSON }}" > android/app/google-services.json
+          elif [ ! -f "android/app/google-services.json" ]; then
+            echo "Generating default google-services.json..."
+            cat << 'EOF' > android/app/google-services.json
 {
   "project_info": {
     "project_number": "597398169405",
@@ -112,6 +117,7 @@ EOF
   "configuration_version": "1"
 }
 EOF
+          fi
 
           npx cap sync android
 

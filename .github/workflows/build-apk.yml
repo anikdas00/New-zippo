@@ -2,9 +2,11 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - '**'
   pull_request:
-    branches: [ main, master ]
+    branches:
+      - '**'
   workflow_dispatch:
 
 jobs:
@@ -16,23 +18,27 @@ jobs:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
 
-      - name: 🟢 Setup Node.js
+      - name: 🟢 Setup Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: 'npm'
 
-      - name: ☕ Setup Java JDK 17
+      - name: ☕ Setup Java JDK 21 (Required for Capacitor 8)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: 17
+          java-version: '21'
 
       - name: 🤖 Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
 
       - name: 📜 Accept Android SDK Licenses
-        run: yes | sdkmanager --licenses || true
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          yes | sdkmanager --licenses || true
 
       - name: 📦 Install Node dependencies
         run: npm install --legacy-peer-deps
@@ -40,68 +46,13 @@ jobs:
       - name: 🔨 Build Vite web app
         run: npm run build
 
-      - name: 📱 Configure & Sync Capacitor Android
+      - name: 📱 Sync Capacitor Android
         run: |
-          # Ensure google-services.json is present (from Secret or default fallback)
+          # If secret is provided, inject it; otherwise use tracked google-services.json
           if [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
             echo "Using GOOGLE_SERVICES_JSON from GitHub Secrets..."
             echo "${{ secrets.GOOGLE_SERVICES_JSON }}" > android/app/google-services.json
-          elif [ ! -f "android/app/google-services.json" ]; then
-            echo "Generating fallback google-services.json..."
-            cat << 'EOF' > android/app/google-services.json
-{
-  "project_info": {
-    "project_number": "597398169405",
-    "project_id": "gen-lang-client-0325979775",
-    "storage_bucket": "gen-lang-client-0325979775.firebasestorage.app"
-  },
-  "client": [
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:597398169405:android:zipporefilltracker",
-        "android_client_info": {
-          "package_name": "com.zipporefilltracker.app"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "597398169405-91h3gt27terncn44seifio8se9j37nrc.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyBdh0cqUFa4UVP-OaISmVa7pqU-_ll5Jso"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "597398169405-91h3gt27terncn44seifio8se9j37nrc.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
-        }
-      }
-    }
-  ],
-  "configuration_version": "1"
-}
-EOF
           fi
-
-          # Ensure MainActivity is clean standard BridgeActivity
-          mkdir -p android/app/src/main/java/com/zipporefilltracker/app
-          cat << 'EOF' > android/app/src/main/java/com/zipporefilltracker/app/MainActivity.java
-package com.zipporefilltracker.app;
-
-import com.getcapacitor.BridgeActivity;
-
-public class MainActivity extends BridgeActivity {}
-EOF
-
-          # Sync web code and native plugins into Android
           npx cap sync android
 
       - name: 🔑 Grant execute permission for gradlew

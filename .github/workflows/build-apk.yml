@@ -55,6 +55,43 @@ jobs:
           fi
           npx cap sync android
 
+      - name: 🛠️ Enforce compatible Android Gradle configuration & variables
+        run: |
+          # 1. Enforce compatible androidx versions for SDK 35 and AGP 8.8.2
+          cat << 'EOF' > android/variables.gradle
+          ext {
+              rgcfaIncludeGoogle = true
+              minSdkVersion = 24
+              compileSdkVersion = 35
+              targetSdkVersion = 35
+              androidxActivityVersion = '1.9.3'
+              androidxAppCompatVersion = '1.7.0'
+              androidxCoordinatorLayoutVersion = '1.2.0'
+              androidxCoreVersion = '1.15.0'
+              androidxFragmentVersion = '1.8.5'
+              coreSplashScreenVersion = '1.0.1'
+              androidxWebkitVersion = '1.12.1'
+              junitVersion = '4.13.2'
+              androidxJunitVersion = '1.2.1'
+              androidxEspressoCoreVersion = '3.6.1'
+              cordovaAndroidVersion = '14.0.1'
+          }
+          EOF
+
+          # 2. Enforce AGP 8.8.2 in android/build.gradle
+          sed -i "s/classpath 'com.android.tools.build:gradle:.*'/classpath 'com.android.tools.build:gradle:8.8.2'/g" android/build.gradle
+          sed -i "s/classpath 'com.google.gms:google-services:.*'/classpath 'com.google.gms:google-services:4.4.2'/g" android/build.gradle
+
+          # 3. Clean MainActivity.java
+          mkdir -p android/app/src/main/java/com/zipporefilltracker/app
+          cat << 'EOF' > android/app/src/main/java/com/zipporefilltracker/app/MainActivity.java
+          package com.zipporefilltracker.app;
+
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {}
+          EOF
+
       - name: 🔑 Grant execute permission for gradlew
         run: chmod +x android/gradlew
 

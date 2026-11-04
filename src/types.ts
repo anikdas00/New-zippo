@@ -2,7 +2,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline';
 
-export type ActiveView = 'home' | 'insights' | 'bottles' | 'service' | 'layout' | 'settings';
+export type ActiveView = 'home' | 'insights' | 'bottles' | 'service' | 'layout' | 'settings' | 'lighters' | 'backup';
 
 export type TimePeriod = '7d' | '30d' | '90d' | 'all';
 
@@ -42,7 +42,20 @@ export interface UserProfile {
   sectionOrder?: string[];
   layoutSettings?: LayoutItemConfig[];
   activeBottleId?: string;
+  activeLighterId?: string;
+  appLockEnabled?: boolean;
   createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Lighter {
+  id: string;
+  userId: string;
+  name: string;
+  finish?: string; // e.g. Brushed Chrome, Street Chrome, Brass, 1941 Replica, Armor
+  isDefault?: boolean;
+  parts: ZippoPart[];
+  createdAt: string;
   updatedAt?: string;
 }
 
@@ -51,6 +64,8 @@ export interface RefillRecord {
   userId: string;
   bottleId: string;
   bottleName: string;
+  lighterId?: string;
+  lighterName?: string;
   amountMl: number;
   timestamp: string; // ISO date-time of the device
   notes?: string;
@@ -78,15 +93,50 @@ export interface FuelBottle {
   updatedAt?: string;
 }
 
+export interface WeeklyServiceStep {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export interface WeeklyTask {
+  id: string;
+  userId?: string;
+  weekNumber: number;
+  year: number;
+  title: string;
+  focus: string;
+  status: 'upcoming' | 'due' | 'done' | 'skipped' | 'missed';
+  scheduledDate: string;
+  completedAt?: string;
+  snoozedUntil?: string;
+  steps: WeeklyServiceStep[];
+  safetyNote: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ZippoPart {
+  id: 'flint' | 'wick' | 'cotton' | 'felt';
+  name: string;
+  lastReplacedDate: string;
+  reminderIntervalDays: number;
+}
+
 export interface ServiceRecord {
   id: string;
   userId: string;
   serviceDate: string; // ISO string or YYYY-MM-DD
+  weekTitle?: string;
+  focus?: string;
+  status?: string;
   flintReplaced: boolean;
   wickTrimmed: boolean;
   rayonRepacked: boolean;
   feltPadInspected: boolean;
   chimneyCleaned: boolean;
+  checkedItems?: string[];
   notes?: string;
   createdAt?: string;
 }

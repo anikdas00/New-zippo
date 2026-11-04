@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { GlassFuelBottle } from './GlassFuelBottle';
 import { NewBottleModal } from './NewBottleModal';
+import { CheckFuelLevelModal } from './CheckFuelLevelModal';
 
 interface BottleCardProps {
   onOpenBottles: () => void;
@@ -11,6 +12,7 @@ interface BottleCardProps {
 export function BottleCard({ onOpenBottles, isDialogOpen = false }: BottleCardProps) {
   const { activeBottle } = useData();
   const [isNewBottleModalOpen, setIsNewBottleModalOpen] = useState(false);
+  const [isCheckFuelModalOpen, setIsCheckFuelModalOpen] = useState(false);
 
   return (
     <div className="w-full">
@@ -18,12 +20,19 @@ export function BottleCard({ onOpenBottles, isDialogOpen = false }: BottleCardPr
         bottle={activeBottle}
         onOpenNewBottle={() => setIsNewBottleModalOpen(true)}
         onOpenBottlesList={onOpenBottles}
-        isDialogOpen={isDialogOpen || isNewBottleModalOpen}
+        onCheckFuelLevel={() => setIsCheckFuelModalOpen(true)}
+        isDialogOpen={isDialogOpen || isNewBottleModalOpen || isCheckFuelModalOpen}
       />
 
       <NewBottleModal
         isOpen={isNewBottleModalOpen}
         onClose={() => setIsNewBottleModalOpen(false)}
+      />
+
+      <CheckFuelLevelModal
+        isOpen={isCheckFuelModalOpen}
+        onClose={() => setIsCheckFuelModalOpen(false)}
+        bottle={activeBottle}
       />
     </div>
   );

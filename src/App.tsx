@@ -14,6 +14,11 @@ import { SkeletonShimmer } from './components/ui/CardMotion';
 import { ActiveView } from './types';
 import { Capacitor } from '@capacitor/core';
 import { initCapacitorPlatform } from './utils/capacitorInit';
+import {
+  registerNotificationNavigation,
+  setupNotificationListeners,
+  scheduleWeeklyServiceReminders
+} from './utils/notifications';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // Lazy-load heavier views for instant startup and optimal memory
@@ -29,6 +34,14 @@ const ServiceView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
+const LightersView = lazy(() =>
+  import('./components/views/LightersView').then((m) => ({ default: m.LightersView }))
+);
+const BackupRestoreView = lazy(() =>
+  import('./components/views/BackupRestoreView').then((m) => ({ default: m.BackupRestoreView }))
+);
+import { AppLockScreen } from './components/AppLockScreen';
+import { initDeepLinkListener, registerLogRefillTrigger } from './utils/deepLinks';
 
 function MainApp() {
   const { user, loading } = useAuth();
@@ -39,11 +52,60 @@ function MainApp() {
   // Welcome wizard for first launch
   const [showWelcome, setShowWelcome] = useState(false);
   const [openLogFromWelcome, setOpenLogFromWelcome] = useState(false);
+  const [isShortcutLogRefillOpen, setIsShortcutLogRefillOpen] = useState(false);
 
   // Sync native Android status bar, splash screen, and theme
   useEffect(() => {
     initCapacitorPlatform(effectiveTheme === 'dark');
   }, [effectiveTheme]);
+
+  // Set up tapping a notification to navigate to Service & parts view, plus deep link shortcuts
+  useEffect(() => {
+    registerNotificationNavigation(() => {
+      handleNavigate('service');
+    });
+    const cleanupListeners = setupNotificationListeners();
+
+    registerLogRefillTrigger(() => {
+      setIsShortcutLogRefillOpen(true);
+    });
+    initDeepLinkListener();
+
+    return () => {
+      cleanupListeners();
+    };
+  }, []);
+
+  // Top the reminder schedule up every time the app opens or resumes
+  useEffect(() => {
+    if (!profile) return;
+    scheduleWeeklyServiceReminders(profile);
+
+    const handleFocus = () => {
+      scheduleWeeklyServiceReminders(profile);
+    };
+
+    window.addEventListener('focus', handleFocus);
+
+    let cleanupAppListener: (() => void) | undefined;
+    if (Capacitor.isNativePlatform()) {
+      import('@capacitor/app').then(({ App }) => {
+        const listener = App.addListener('appStateChange', (state) => {
+          if (state.isActive) {
+            scheduleWeeklyServiceReminders(profile);
+          }
+        });
+        cleanupAppListener = () => {
+          listener.then((l) => l.remove()).catch(() => {});
+        };
+      }).catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      if (cleanupAppListener) cleanupAppListener();
+    };
+  }, [profile?.weeklyServiceEnabled, profile?.weeklyServiceDay, profile?.weeklyServiceTime, profile?.remindersCount]);
 
   useEffect(() => {
     if (user && profile) {
@@ -151,6 +213,8 @@ function MainApp() {
               )}
               {activeView === 'bottles' && <BottlesView />}
               {activeView === 'service' && <ServiceView />}
+              {activeView === 'lighters' && <LightersView />}
+              {activeView === 'backup' && <BackupRestoreView />}
               {activeView === 'layout' && (
                 <HomeView
                   onNavigate={handleNavigate}
@@ -186,6 +250,17 @@ function MainApp() {
           onClose={() => setOpenLogFromWelcome(false)}
         />
       )}
+
+      {/* Direct Log Refill from Deep Link Shortcut (zippo://log-refill) */}
+      {isShortcutLogRefillOpen && (
+        <LogRefillModal
+          isOpen={true}
+          onClose={() => setIsShortcutLogRefillOpen(false)}
+        />
+      )}
+
+      {/* Android Native Biometric & Device Screen Lock Overlay */}
+      <AppLockScreen />
 
       {/* PWA Home Screen Install Banner */}
       <PWAInstallBanner />

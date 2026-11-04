@@ -11,7 +11,9 @@ import {
   Sun,
   Moon,
   Laptop,
-  Check
+  Check,
+  Flame,
+  Database
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -67,9 +69,11 @@ export function ProfileDropdown({
   const menuItems: { id: ActiveView; label: string; icon: React.ReactNode }[] = [
     { id: 'home', label: 'Home', icon: <Home className="w-5 h-5" /> },
     { id: 'insights', label: 'Smart Fuel Insights', icon: <Sparkles className="w-5 h-5 text-amber-500" /> },
+    { id: 'lighters', label: 'Lighters', icon: <Flame className="w-5 h-5 text-amber-500" /> },
     { id: 'bottles', label: 'Bottles', icon: <Cylinder className="w-5 h-5" /> },
     { id: 'service', label: 'Service & parts', icon: <Wrench className="w-5 h-5" /> },
     { id: 'layout', label: 'Customize layout', icon: <SlidersHorizontal className="w-5 h-5" /> },
+    { id: 'backup', label: 'Backup & Restore', icon: <Database className="w-5 h-5 text-amber-500" /> },
     { id: 'settings', label: 'Settings', icon: <Settings className="w-5 h-5" /> },
   ];
 

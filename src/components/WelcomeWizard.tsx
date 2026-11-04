@@ -56,8 +56,7 @@ export function WelcomeWizard({ isOpen, onFinish, onOpenLogRefill }: WelcomeWiza
       const { hashHex, saltHex } = await hashPassword(password);
       await updateProfileSettings({
         passwordHash: hashHex,
-        passwordSalt: saltHex,
-        bottlePassword: password // legacy backup
+        passwordSalt: saltHex
       });
       setPasswordError('');
       setStep(2);

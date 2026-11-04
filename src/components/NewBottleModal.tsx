@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Cylinder, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Cylinder, AlertCircle, Camera, Loader2, Sparkles, Check } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { TypedVerificationModal } from './TypedVerificationModal';
+import { compressImageToJpeg } from '../utils/imageCompressor';
+import { fetchWithAuth } from '../utils/api';
+import { useToast } from '../context/ToastContext';
 
 interface NewBottleModalProps {
   isOpen: boolean;
@@ -10,6 +13,9 @@ interface NewBottleModalProps {
 
 export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
   const { profile, bottles, addBottle } = useData();
+  const { showToast } = useToast();
+
+  const isAiEnabled = profile?.aiEnabled !== false;
 
   // Determine previous bottle and minimum start date
   const latestBottle = bottles.length > 0 ? bottles[0] : null;
@@ -17,12 +23,17 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
 
   const [price, setPrice] = useState('450');
   const [sizeMl, setSizeMl] = useState('130');
+  const [brand, setBrand] = useState('Zippo');
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
     const tzOffset = d.getTimezoneOffset() * 60000;
     return new Date(d.getTime() - tzOffset).toISOString().slice(0, 16);
   });
   const [dateError, setDateError] = useState('');
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanConfidence, setScanConfidence] = useState<number | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const nextBottleNum = (latestBottle?.bottleNumber || bottles.length) + 1;
   const currency = profile?.currencySymbol || '৳';
@@ -31,12 +42,55 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
     if (isOpen) {
       setPrice('450');
       setSizeMl('130');
+      setBrand('Zippo');
       const d = new Date();
       const tzOffset = d.getTimezoneOffset() * 60000;
       setStartDate(new Date(d.getTime() - tzOffset).toISOString().slice(0, 16));
       setDateError('');
+      setIsScanning(false);
+      setScanConfidence(null);
     }
   }, [isOpen]);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsScanning(true);
+    setScanConfidence(null);
+    try {
+      // Client-side shrink to max 1280px JPEG
+      const compressed = await compressImageToJpeg(file, 1280, 0.82);
+
+      const res = await fetchWithAuth('/api/ai/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: compressed.base64,
+          mimeType: compressed.mimeType,
+          mode: 'bottle_label'
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to scan image');
+      }
+
+      const data = await res.json();
+      if (data.brand) setBrand(data.brand);
+      if (data.sizeMl) setSizeMl(String(data.sizeMl));
+      if (data.price) setPrice(String(data.price));
+      if (typeof data.confidence === 'number') setScanConfidence(data.confidence);
+
+      showToast(`Scanned label: ${data.brand || 'Bottle'} ${data.sizeMl || 130} ML`, 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Could not detect label. Please fill in details manually.', 'error');
+    } finally {
+      setIsScanning(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   const handleConfirm = async () => {
     const parsedPrice = parseFloat(price);
@@ -54,8 +108,8 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
     const isoStart = enteredStart.toISOString();
 
     await addBottle({
-      name: `Zippo Fluid ${parsedSize}ml (#${nextBottleNum})`,
-      brand: 'Zippo',
+      name: `${brand} Fluid ${parsedSize}ml (#${nextBottleNum})`,
+      brand: brand || 'Zippo',
       sizeMl: parsedSize,
       totalCapacityMl: parsedSize,
       startingFuelMl: parsedSize, // Starts full by default per section 9
@@ -83,15 +137,67 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
       requirePassword={true}
     >
       <div className="space-y-3.5">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-          <Cylinder className="w-4 h-4 text-amber-500" />
-          <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-            Bottle #{nextBottleNum} Specifications
-          </span>
+        <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <Cylinder className="w-4 h-4 text-amber-500" />
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              Bottle #{nextBottleNum} Specifications
+            </span>
+          </div>
+
+          {/* Scan Label or Receipt Button */}
+          {isAiEnabled && (
+            <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+              <button
+                type="button"
+                disabled={isScanning}
+                onClick={() => fileInputRef.current?.click()}
+                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {isScanning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+                <span>{isScanning ? 'Scanning...' : 'Scan Label / Receipt'}</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Price & Size */}
+        {scanConfidence !== null && (
+          <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
+            <span className="flex items-center gap-1 font-semibold">
+              <Check className="w-3.5 h-3.5" /> Label scanned with AI. Review and edit values below:
+            </span>
+            <span className="text-[10px] text-slate-400 italic">AI-generated, may be wrong</span>
+          </div>
+        )}
+
+        {/* Brand & Price */}
         <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Brand
+            </label>
+            <input
+              type="text"
+              value={brand}
+              onChange={(e) => setBrand(e.target.value)}
+              placeholder="Zippo"
+              className="w-full px-3.5 py-2.5 text-base sm:text-sm font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+              style={{ fontSize: '16px' }}
+            />
+          </div>
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Price ({currency}) <span className="text-rose-500 font-bold">*</span>
@@ -108,23 +214,24 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
               style={{ fontSize: '16px' }}
             />
           </div>
+        </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Size in ML (Default 130)
-            </label>
-            <input
-              type="number"
-              step="1"
-              min="10"
-              max="1000"
-              value={sizeMl}
-              onChange={(e) => setSizeMl(e.target.value)}
-              placeholder="130"
-              className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-              style={{ fontSize: '16px' }}
-            />
-          </div>
+        {/* Size in ML */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            Size in ML (Default 130)
+          </label>
+          <input
+            type="number"
+            step="1"
+            min="10"
+            max="1000"
+            value={sizeMl}
+            onChange={(e) => setSizeMl(e.target.value)}
+            placeholder="130"
+            className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+            style={{ fontSize: '16px' }}
+          />
         </div>
 
         {/* Start Date & Time */}

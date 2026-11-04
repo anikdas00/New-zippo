@@ -1,5 +1,7 @@
 // Zippo Refill Tracker Service Worker
-const CACHE_NAME = 'zippo-tracker-v1';
+const BUILD_VERSION = '2026.11.02.v3';
+const CACHE_NAME = `zippo-tracker-${BUILD_VERSION}`;
+
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -28,7 +30,7 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Pass through non-GET and API / Firestore requests
+  // Pass through non-GET, API, Firestore, and Identity requests
   if (
     event.request.method !== 'GET' ||
     event.request.url.includes('/api/') ||
@@ -38,10 +40,36 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const url = new URL(event.request.url);
+  const isNavigateOrHtml =
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html');
+
+  // Network-first for index.html / navigation so app updates show up immediately
+  if (isNavigateOrHtml) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          return caches.match(event.request).then((cached) => {
+            return cached || caches.match('/index.html') || caches.match('/');
+          });
+        })
+    );
+    return;
+  }
+
+  // Cache-first with background revalidation for static bundled assets (js, css, svg, fonts)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Fetch in background to update cache
         fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
@@ -51,12 +79,7 @@ self.addEventListener('fetch', (event) => {
           .catch(() => {});
         return cachedResponse;
       }
-      return fetch(event.request).catch(() => {
-        // If navigation request fails, return cached index
-        if (event.request.mode === 'navigate') {
-          return caches.match('/');
-        }
-      });
+      return fetch(event.request);
     })
   );
 });

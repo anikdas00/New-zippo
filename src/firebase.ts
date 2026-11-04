@@ -117,6 +117,15 @@ export async function signInWithGoogleUniversal(): Promise<void> {
       if (String(err?.message || '').includes('10')) {
         throw new Error(`Developer error (code 10): This app's SHA-1 certificate is not registered in Firebase console.`);
       }
+      if (String(err?.message || '').includes('UNIMPLEMENTED')) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (fallbackErr) {
+          console.warn("Fallback sign-in attempt failed:", fallbackErr);
+        }
+        throw new Error(`Plugin not registered in old build [code: UNIMPLEMENTED]. Please install the latest APK built by GitHub Actions where native Google Auth is enabled.`);
+      }
       throw new Error(`Android Google Sign-In failed [code: ${code}]: ${err.message || 'Please check Google Play services.'}`);
     }
   }

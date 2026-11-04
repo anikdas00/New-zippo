@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Zippo Refill Tracker</string>
+    <string name="title_activity_main">Zippo Refill Tracker</string>
+    <string name="package_name">com.zipporefilltracker.app</string>
+    <string name="custom_url_scheme">com.zipporefilltracker.app</string>
+</resources>

@@ -16,14 +16,27 @@ import {
   HelpCircle,
   KeyRound,
   RefreshCw,
-  AlertCircle
+  AlertCircle,
+  Server,
+  Fingerprint
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useData } from '../../context/DataContext';
 import { ThemeMode } from '../../types';
 import { hashPassword, verifyPassword, checkLockout, recordFailedAttempt, resetFailedAttempts } from '../../utils/crypto';
 import { useToast } from '../../context/ToastContext';
+import {
+  checkNotificationPermission,
+  requestNotificationPermission,
+  checkExactAlarmSetting,
+  changeExactAlarmSetting,
+  sendTestNotification,
+  scheduleWeeklyServiceReminders
+} from '../../utils/notifications';
+import { fetchWithAuth, isApiConfigured } from '../../utils/api';
+import { authenticateWithBiometrics } from '../../utils/appLock';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -62,13 +75,55 @@ export function SettingsView() {
   );
 
   // Notification status
-  const [notifPermission, setNotifPermission] = useState<NotificationPermission>('default');
+  const [notifPermission, setNotifPermission] = useState<string>('default');
+  const [exactAlarmAllowed, setExactAlarmAllowed] = useState<boolean>(true);
   const [testNotificationSent, setTestNotificationSent] = useState(false);
+  const [appLockEnabled, setAppLockEnabled] = useState<boolean>(profile?.appLockEnabled ?? false);
+
+  const handleToggleAppLock = async () => {
+    const verified = await authenticateWithBiometrics(
+      appLockEnabled ? 'Verify identity to disable App Lock' : 'Verify identity to enable App Lock'
+    );
+    if (verified) {
+      const next = !appLockEnabled;
+      setAppLockEnabled(next);
+      await updateProfileSettings({ appLockEnabled: next });
+      showToast(next ? 'App lock enabled with biometrics!' : 'App lock disabled.', 'success');
+    } else {
+      showToast('Biometric verification canceled.', 'info');
+    }
+  };
 
   // AI settings
   const [aiEnabled, setAiEnabled] = useState<boolean>(
     profile?.aiEnabled ?? true
   );
+  const [aiUsage, setAiUsage] = useState<{ used: number; limit: number; remaining: number }>({
+    used: 0,
+    limit: 50,
+    remaining: 50
+  });
+
+  useEffect(() => {
+    if (isApiConfigured()) {
+      fetchWithAuth('/api/ai/usage')
+        .then((res) => {
+          if (res.ok) return res.json();
+          return null;
+        })
+        .then((data) => {
+          if (data && typeof data.used === 'number') {
+            setAiUsage(data);
+          }
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  // Advanced Server URL override
+  const [customServerUrl, setCustomServerUrl] = useState<string>(() => {
+    return (typeof window !== 'undefined' && localStorage.getItem('zippo_custom_server_url')) || '';
+  });
 
   // Change Password Modal/State
   const [isChangingPassword, setIsChangingPassword] = useState(false);
@@ -80,38 +135,54 @@ export function SettingsView() {
 
   // Reset Password via Google Re-auth
   const [resettingWithGoogle, setResettingWithGoogle] = useState(false);
+  const [showGoogleResetForm, setShowGoogleResetForm] = useState(false);
+  const [googleResetPassword, setGoogleResetPassword] = useState('');
+  const [googleResetConfirmPassword, setGoogleResetConfirmPassword] = useState('');
 
   const [savedStatus, setSavedStatus] = useState(false);
 
+  // Check initial permissions & exact alarm settings
+  const refreshNotificationStatus = async () => {
+    const { status } = await checkNotificationPermission();
+    setNotifPermission(status);
+    const exactAllowed = await checkExactAlarmSetting();
+    setExactAlarmAllowed(exactAllowed);
+  };
+
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setNotifPermission(Notification.permission);
-    }
+    refreshNotificationStatus();
   }, []);
 
   const handleRequestNotificationPermission = async () => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      try {
-        const perm = await Notification.requestPermission();
-        setNotifPermission(perm);
-      } catch (e) {
-        console.error('Notification error:', e);
-      }
+    const { status } = await requestNotificationPermission();
+    setNotifPermission(status);
+    if (status === 'granted') {
+      showToast('Notification permission granted!', 'success');
+      await scheduleWeeklyServiceReminders({
+        ...profile,
+        weeklyServiceEnabled: serviceEnabled,
+        weeklyServiceDay: serviceDay,
+        weeklyServiceTime: serviceTime,
+        remindersCount
+      });
+    } else {
+      showToast('Permission not granted. Please check system settings.', 'error');
     }
   };
 
-  const handleSendTestNotification = () => {
-    setTestNotificationSent(true);
-    setTimeout(() => setTestNotificationSent(false), 3000);
+  const handleFixExactAlarm = async () => {
+    await changeExactAlarmSetting();
+    setTimeout(async () => {
+      const allowed = await checkExactAlarmSetting();
+      setExactAlarmAllowed(allowed);
+    }, 2000);
+  };
 
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      try {
-        new Notification('⛽ Zippo Refill Tracker', {
-          body: 'Test tune-up reminder: Time to inspect flint, wick, and fuel level!',
-          icon: '/icon.svg'
-        });
-      } catch {}
-    }
+  const handleSendTestNotification = async () => {
+    setTestNotificationSent(true);
+    await sendTestNotification();
+    showToast('Test reminder dispatched in a few seconds!');
+    setTimeout(() => setTestNotificationSent(false), 3000);
   };
 
   const handleSaveAll = async () => {
@@ -129,6 +200,21 @@ export function SettingsView() {
       remindersCount,
       aiEnabled
     });
+
+    await scheduleWeeklyServiceReminders({
+      weeklyServiceEnabled: serviceEnabled,
+      weeklyServiceDay: serviceDay,
+      weeklyServiceTime: serviceTime,
+      remindersCount
+    });
+
+    if (typeof window !== 'undefined') {
+      if (customServerUrl.trim()) {
+        localStorage.setItem('zippo_custom_server_url', customServerUrl.trim());
+      } else {
+        localStorage.removeItem('zippo_custom_server_url');
+      }
+    }
 
     setSavedStatus(true);
     showToast('Settings saved to cloud!', 'success');
@@ -188,8 +274,7 @@ export function SettingsView() {
       const { hashHex, saltHex } = await hashPassword(newPassword);
       await updateProfileSettings({
         passwordHash: hashHex,
-        passwordSalt: saltHex,
-        bottlePassword: newPassword
+        passwordSalt: saltHex
       });
 
       showToast('Password changed successfully!', 'success');
@@ -204,30 +289,55 @@ export function SettingsView() {
     }
   };
 
-  // Reset password via Google re-authentication
-  const handleResetPasswordWithGoogle = async () => {
+  // Step 1: Re-authenticate with Google
+  const handleStartGoogleReset = async () => {
     setPasswordChangeError('');
     setResettingWithGoogle(true);
     try {
       await signInWithGoogle();
-      // Re-auth successful! Allow user to set fresh password
-      const newPrompt = window.prompt('Set your new Zippo bottle protection password:');
-      if (newPrompt && newPrompt.length >= 4) {
-        const { hashHex, saltHex } = await hashPassword(newPrompt);
-        await updateProfileSettings({
-          passwordHash: hashHex,
-          passwordSalt: saltHex,
-          bottlePassword: newPrompt
-        });
-        resetFailedAttempts();
-        showToast('Password successfully reset via Google verification!', 'success');
-      } else if (newPrompt) {
-        showToast('Password must be at least 4 characters.', 'error');
-      }
+      // Verified via Google Sign-In! Open in-app password entry form
+      setShowGoogleResetForm(true);
+      setIsChangingPassword(false);
+      setGoogleResetPassword('');
+      setGoogleResetConfirmPassword('');
+      showToast('Google verified! Enter your new password below.');
     } catch (err: any) {
       setPasswordChangeError(err?.message || 'Google re-authentication failed');
     } finally {
       setResettingWithGoogle(false);
+    }
+  };
+
+  // Step 2: Save new password after Google re-auth
+  const handleSaveGoogleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordChangeError('');
+
+    if (googleResetPassword.length < 4) {
+      setPasswordChangeError('Password must be at least 4 characters.');
+      return;
+    }
+    if (googleResetPassword !== googleResetConfirmPassword) {
+      setPasswordChangeError('Passwords do not match.');
+      return;
+    }
+
+    setChangingPassLoading(true);
+    try {
+      const { hashHex, saltHex } = await hashPassword(googleResetPassword);
+      await updateProfileSettings({
+        passwordHash: hashHex,
+        passwordSalt: saltHex
+      });
+      resetFailedAttempts();
+      setShowGoogleResetForm(false);
+      setGoogleResetPassword('');
+      setGoogleResetConfirmPassword('');
+      showToast('Password successfully reset via Google authentication!', 'success');
+    } catch (err: any) {
+      setPasswordChangeError(err?.message || 'Failed to reset password');
+    } finally {
+      setChangingPassLoading(false);
     }
   };
 
@@ -443,35 +553,53 @@ export function SettingsView() {
               </div>
             </div>
 
-            {/* Notification Permission Status & Test Button */}
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800 space-y-2">
+            {/* Notification Permission Status, Exact Alarms & Test Button */}
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-600 dark:text-slate-300">Notification Permission</span>
-                <span className={`font-bold capitalize ${
-                  notifPermission === 'granted'
-                    ? 'text-emerald-500'
-                    : notifPermission === 'denied'
-                    ? 'text-rose-500'
-                    : 'text-amber-500'
-                }`}>
-                  {notifPermission}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className={`font-bold capitalize ${
+                    notifPermission === 'granted'
+                      ? 'text-emerald-500'
+                      : notifPermission === 'denied'
+                      ? 'text-rose-500'
+                      : 'text-amber-500'
+                  }`}>
+                    {notifPermission}
+                  </span>
+                  {notifPermission !== 'granted' && (
+                    <button
+                      type="button"
+                      onClick={handleRequestNotificationPermission}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer"
+                    >
+                      Fix
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {notifPermission !== 'granted' && (
-                <button
-                  type="button"
-                  onClick={handleRequestNotificationPermission}
-                  className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors"
-                >
-                  Enable / Fix Device Notifications
-                </button>
+              {/* Exact Alarms on Android 12+ */}
+              {!exactAlarmAllowed && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                    <span className="text-[11px] truncate">Exact alarms disabled.</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleFixExactAlarm}
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors cursor-pointer"
+                  >
+                    Allow
+                  </button>
+                </div>
               )}
 
               <button
                 type="button"
                 onClick={handleSendTestNotification}
-                className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-white transition-colors"
+                className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-white transition-colors cursor-pointer"
               >
                 Send Test Notification
               </button>
@@ -486,19 +614,19 @@ export function SettingsView() {
         )}
       </div>
 
-      {/* 4. Gemini AI Settings */}
-      <div className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-3">
+      {/* 4. Gemini AI Settings (Section 14) */}
+      <div className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-3.5">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-500" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Gemini AI Fuel Intelligence
+              Gemini AI Features
             </h3>
           </div>
           <button
             type="button"
             onClick={() => setAiEnabled(!aiEnabled)}
-            className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
               aiEnabled ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
             }`}
           >
@@ -510,17 +638,80 @@ export function SettingsView() {
           </button>
         </div>
 
-        <div className="flex items-center justify-between text-xs py-1">
-          <span className="text-slate-600 dark:text-slate-300">Today&apos;s AI Insights Usage</span>
-          <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-            {aiEnabled ? 'Active (Ready)' : 'Disabled'}
-          </span>
+        {/* Status & Daily Usage */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-600 dark:text-slate-300 font-medium">Today&apos;s AI Usage</span>
+            <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+              {aiEnabled ? `${aiUsage.used} / ${aiUsage.limit} used (${aiUsage.remaining} left)` : 'Disabled'}
+            </span>
+          </div>
+
+          {aiEnabled && (
+            <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  aiUsage.used >= 45 ? 'bg-rose-500' : 'bg-amber-500'
+                }`}
+                style={{ width: `${Math.min(100, (aiUsage.used / aiUsage.limit) * 100)}%` }}
+              />
+            </div>
+          )}
         </div>
 
-        <div className="p-3 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/30 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-          <strong>Privacy Note:</strong> Prompts contain anonymized refill statistics and lighter maintenance data only. No personal identity is shared with Gemini.
+        {/* Privacy Note per Section 14 */}
+        <div className="p-3 rounded-2xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/40 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed space-y-1">
+          <p>
+            <strong className="font-semibold text-slate-800 dark:text-slate-200">Privacy Note:</strong> AI features send only anonymized refill metrics (amounts, timestamps, canister size, price, and service dates) to Google&apos;s Gemini API.
+          </p>
+          <p className="text-slate-500 dark:text-slate-400">
+            Your name, email, profile photo, and password credentials are never shared.
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+          <span>Official Google Gen AI SDK (@google/genai)</span>
+          <span className="italic">AI-generated, may be wrong</span>
         </div>
       </div>
+
+      {/* Section 15d: App Lock (Android only, hidden on standard web) */}
+      {Capacitor.isNativePlatform() && (
+        <div className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-3.5">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <Fingerprint className="w-4 h-4 text-amber-500" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                App Lock (Biometrics &amp; Screen Lock)
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleAppLock}
+              className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
+                appLockEnabled ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                  appLockEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            Secures the app with your fingerprint, face, or Android device PIN whenever you open the app and after 1 minute in the background.
+          </p>
+
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 flex items-center justify-between">
+            <span>Authentication Status</span>
+            <span className={`font-bold ${appLockEnabled ? 'text-emerald-500' : 'text-slate-400'}`}>
+              {appLockEnabled ? 'Active (Biometrics Enforced)' : 'Disabled'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* 5. Section 9: Bottle Password Security & Change Password */}
       <div className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-4">
@@ -540,11 +731,14 @@ export function SettingsView() {
           Stored only as a salted cryptographic hash. Required whenever you add, edit, or delete a fuel bottle.
         </p>
 
-        {!isChangingPassword ? (
+        {!isChangingPassword && !showGoogleResetForm ? (
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               type="button"
-              onClick={() => setIsChangingPassword(true)}
+              onClick={() => {
+                setIsChangingPassword(true);
+                setShowGoogleResetForm(false);
+              }}
               className="py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors flex items-center justify-center gap-2"
             >
               <Lock className="w-3.5 h-3.5 text-amber-500" />
@@ -554,7 +748,7 @@ export function SettingsView() {
             <button
               type="button"
               disabled={resettingWithGoogle}
-              onClick={handleResetPasswordWithGoogle}
+              onClick={handleStartGoogleReset}
               className="py-2.5 px-4 rounded-xl text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors flex items-center justify-center gap-1.5"
             >
               {resettingWithGoogle ? (
@@ -565,6 +759,72 @@ export function SettingsView() {
               <span>Forgot? Reset with Google</span>
             </button>
           </div>
+        ) : showGoogleResetForm ? (
+          <form onSubmit={handleSaveGoogleResetPassword} className="space-y-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 animate-in fade-in duration-150">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-emerald-500" />
+                Google Verified: Set New Password
+              </h4>
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                ✓ Identity Confirmed
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  New Password
+                </label>
+                <input
+                  type="password"
+                  value={googleResetPassword}
+                  onChange={(e) => setGoogleResetPassword(e.target.value)}
+                  placeholder="Min 4 chars"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  style={{ fontSize: '16px' }}
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Confirm Password
+                </label>
+                <input
+                  type="password"
+                  value={googleResetConfirmPassword}
+                  onChange={(e) => setGoogleResetConfirmPassword(e.target.value)}
+                  placeholder="Re-type"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  style={{ fontSize: '16px' }}
+                />
+              </div>
+            </div>
+
+            {passwordChangeError && (
+              <p className="text-xs text-rose-500 font-semibold">{passwordChangeError}</p>
+            )}
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowGoogleResetForm(false);
+                  setPasswordChangeError('');
+                }}
+                className="flex-1 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={changingPassLoading}
+                className="flex-1 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-xs"
+              >
+                {changingPassLoading ? 'Saving...' : 'Set New Password'}
+              </button>
+            </div>
+          </form>
         ) : (
           <form onSubmit={handleChangePasswordSubmit} className="space-y-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 animate-in fade-in duration-150">
             <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">

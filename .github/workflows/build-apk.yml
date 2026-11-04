@@ -19,7 +19,7 @@ jobs:
       - name: 🟢 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
 
       - name: ☕ Setup Java JDK
         uses: actions/setup-java@v4
@@ -32,8 +32,9 @@ jobs:
 
       - name: 📦 Install Node dependencies
         run: |
-          rm -rf ~/.npm
-          npm install --legacy-peer-deps --force --no-audit --no-fund
+          mkdir -p /tmp/npm-cache
+          npm cache clean --force || true
+          npm install --cache /tmp/npm-cache --prefer-online --legacy-peer-deps --no-audit --no-fund
 
       - name: 🔨 Build Vite web app
         run: npm run build
@@ -44,6 +45,13 @@ jobs:
             echo "Gradle wrapper not found. Generating fresh Android platform..."
             rm -rf android
             npx cap add android
+          fi
+
+          # Ensure rgcfaIncludeGoogle = true in variables.gradle
+          if [ -f "android/variables.gradle" ]; then
+            if ! grep -q "rgcfaIncludeGoogle" android/variables.gradle; then
+              sed -i 's/ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
+            fi
           fi
 
           mkdir -p android/app/src/main/java/com/zipporefilltracker/app

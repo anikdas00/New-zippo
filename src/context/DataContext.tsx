@@ -18,9 +18,101 @@ import {
   ServiceRecord,
   SyncStatus,
   LayoutItemConfig,
-  CelebrationState
+  CelebrationState,
+  WeeklyTask,
+  WeeklyServiceStep,
+  ZippoPart,
+  Lighter
 } from '../types';
 import { triggerHaptic } from '../utils/haptics';
+import { cancelCurrentWeekServiceReminders } from '../utils/notifications';
+import { fetchWithAuth, isApiConfigured } from '../utils/api';
+import { initAppLockBackgroundWatcher, registerAppLockListener, authenticateWithBiometrics } from '../utils/appLock';
+
+export const DEFAULT_PARTS: ZippoPart[] = [
+  { id: 'flint', name: 'Flint', lastReplacedDate: new Date(Date.now() - 14 * 86400000).toISOString().split('T')[0], reminderIntervalDays: 30 },
+  { id: 'wick', name: 'Wick', lastReplacedDate: new Date(Date.now() - 25 * 86400000).toISOString().split('T')[0], reminderIntervalDays: 60 },
+  { id: 'cotton', name: 'Cotton Rayon', lastReplacedDate: new Date(Date.now() - 45 * 86400000).toISOString().split('T')[0], reminderIntervalDays: 180 },
+  { id: 'felt', name: 'Felt Pad', lastReplacedDate: new Date(Date.now() - 45 * 86400000).toISOString().split('T')[0], reminderIntervalDays: 180 },
+];
+
+export const SERVICE_FOCUS_ROUTINE = [
+  {
+    focus: 'exterior polish',
+    title: 'Clean the case and hinge',
+    steps: [
+      'Wipe case exterior with soft micro-fiber cloth',
+      'Remove lighter insert and inspect hinge pin',
+      'Clean hinge pocket with dry cotton swab',
+      'Verify cam spring snap tension'
+    ],
+    safetyNote: 'Ensure lighter is fully dry and away from open flames before testing.'
+  },
+  {
+    focus: 'chimney & hinge',
+    title: 'Clean chimney holes and flint dust',
+    steps: [
+      'Brush chimney holes free of black carbon soot',
+      'Clean flint wheel teeth with brass or nylon brush',
+      'Wipe top plate around chimney base',
+      'Inspect hinge alignment and lid seating'
+    ],
+    safetyNote: 'Work in a well-ventilated area away from any ignition sources.'
+  },
+  {
+    focus: 'wick check',
+    title: 'Inspect wick height and trim charred tip',
+    steps: [
+      'Check wick height (flush with top of chimney)',
+      'Gently pull wick with tweezers if tip is charred black',
+      'Snip charred wick tip with sharp scissors',
+      'Straighten copper strands inside the wick'
+    ],
+    safetyNote: 'Never pull the wick while the insert contains fresh lighter fluid.'
+  },
+  {
+    focus: 'flint & spring check',
+    title: 'Check flint length and spring tension',
+    steps: [
+      'Unscrew flint spring screw at the bottom',
+      'Inspect remaining flint length (replace if under 2mm)',
+      'Ensure brass plunger tip is clean and spring is unbent',
+      'Check that a spare flint is stored under felt pad'
+    ],
+    safetyNote: 'Hold thumb over spring tube when unscrewing to prevent flint spring ejection.'
+  },
+  {
+    focus: 'insert & cotton check',
+    title: 'Inspect cotton rayon packing and felt pad',
+    steps: [
+      'Lift felt pad and inspect cotton rayon condition',
+      'Verify wick snakes in an S-pattern through rayon',
+      'Inspect felt pad for tears or fuel leakage',
+      'Check for fluid leaks or evaporation around insert edges'
+    ],
+    safetyNote: 'Lighter must be completely dry before re-inserting into brass case.'
+  },
+  {
+    focus: 'deep clean',
+    title: 'Full insert swab and striker maintenance',
+    steps: [
+      'Swab interior case chimney and flint wheel',
+      'Clean flint tube channel of accumulated dust',
+      'Re-seat rayon cotton balls snugly around wick',
+      'Check insert fit inside outer case for optimal grip'
+    ],
+    safetyNote: 'Allow cleaned parts to air-dry completely before striking flame.'
+  }
+];
+
+export function getWeekNumber(d: Date): { week: number; year: number } {
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return { week: weekNo, year: date.getUTCFullYear() };
+}
 
 export const DEFAULT_LAYOUT_CONFIG: LayoutItemConfig[] = [
   { id: 'bottle', label: 'Fuel Bottle', visible: true, width: 'full', canHide: true },
@@ -41,6 +133,12 @@ interface DataContextType {
   profile: UserProfile | null;
   bottles: FuelBottle[];
   activeBottle: FuelBottle | null;
+  lighters: Lighter[];
+  activeLighter: Lighter | null;
+  setActiveLighter: (lighterId: string) => Promise<void>;
+  addLighter: (name: string, finish?: string) => Promise<string>;
+  editLighter: (id: string, updates: Partial<Lighter>) => Promise<void>;
+  deleteLighter: (id: string, refillAction: 'move' | 'delete', targetLighterId?: string) => Promise<void>;
   refills: RefillRecord[];
   services: ServiceRecord[];
   syncStatus: SyncStatus;
@@ -51,15 +149,32 @@ interface DataContextType {
   dismissCelebration: () => void;
   saveLayoutSettings: (layout: LayoutItemConfig[]) => Promise<void>;
   resetLayoutSettings: () => Promise<void>;
-  addRefill: (amountMl: number, notes?: string) => Promise<void>;
+  addRefill: (amountMl: number, notes?: string, customLighterId?: string) => Promise<void>;
   editRefill: (id: string, amountMl: number, timestamp: string, notes?: string) => Promise<void>;
   deleteRefill: (id: string) => Promise<void>;
   addBottle: (bottle: Omit<FuelBottle, 'id' | 'userId' | 'bottleNumber' | 'isArchived' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   editBottle: (id: string, updates: Partial<FuelBottle>) => Promise<void>;
   deleteBottle: (id: string) => Promise<void>;
+  currentWeeklyTask: WeeklyTask | null;
+  pastWeeklyTasks: WeeklyTask[];
+  serviceStreak: number;
+  parts: ZippoPart[];
+  toggleStepChecked: (stepId: string) => void;
+  markWeeklyTaskDone: (taskId: string, checkedStepIds?: string[], notes?: string) => Promise<void>;
+  snoozeWeeklyTask: (taskId: string, duration: '3h' | 'tomorrow') => Promise<void>;
+  skipWeeklyTask: (taskId: string) => Promise<void>;
+  updatePartReplaced: (partId: 'flint' | 'wick' | 'cotton' | 'felt', date?: string) => Promise<void>;
+  updatePartInterval: (partId: 'flint' | 'wick' | 'cotton' | 'felt', intervalDays: number) => Promise<void>;
+  updateLighterPartReplaced: (lighterId: string, partId: 'flint' | 'wick' | 'cotton' | 'felt', date?: string) => Promise<void>;
+  updateLighterPartInterval: (lighterId: string, partId: 'flint' | 'wick' | 'cotton' | 'felt', intervalDays: number) => Promise<void>;
   setActiveBottle: (id: string) => Promise<void>;
   logService: (service: Omit<ServiceRecord, 'id' | 'userId' | 'createdAt'>) => Promise<void>;
   updateProfileSettings: (settings: Partial<UserProfile>) => Promise<void>;
+  isAppLocked: boolean;
+  unlockApp: () => Promise<boolean>;
+  lockApp: () => void;
+  exportBackupJson: () => string;
+  importBackupJson: (jsonData: string) => Promise<{ refills: number; bottles: number; lighters: number; services: number }>;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
@@ -70,9 +185,9 @@ const DEFAULT_PROFILE: Omit<UserProfile, 'id' | 'email' | 'displayName' | 'photo
   currencySymbol: '৳',
   motionEnabled: true,
   weeklyServiceEnabled: true,
-  weeklyServiceDay: 0, // Sunday
-  weeklyServiceTime: '20:00',
-  remindersCount: 2,
+  weeklyServiceDay: 6, // Saturday (6) per Section 13
+  weeklyServiceTime: '10:00', // 10:00 AM per Section 13
+  remindersCount: 3, // Default 3 reminders per Section 13
   aiEnabled: true,
   sectionOrder: ['bottle', 'refill-btn', 'summary', 'calculator', 'weekly-service', 'daily-tip', 'history']
 };
@@ -113,6 +228,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [rawBottles, setRawBottles] = useState<FuelBottle[]>([]);
   const [refills, setRefills] = useState<RefillRecord[]>([]);
   const [services, setServices] = useState<ServiceRecord[]>([]);
+  const [lighters, setLighters] = useState<Lighter[]>([]);
+  const [weeklyTasks, setWeeklyTasks] = useState<WeeklyTask[]>([]);
+  const [isAppLocked, setIsAppLocked] = useState<boolean>(false);
+  const [parts, setParts] = useState<ZippoPart[]>(() => {
+    try {
+      const cached = localStorage.getItem('zippo_parts');
+      if (cached) return JSON.parse(cached);
+    } catch (e) {}
+    return DEFAULT_PARTS;
+  });
   const [layoutSettings, setLayoutSettings] = useState<LayoutItemConfig[]>(() => {
     try {
       const cached = localStorage.getItem('zippo_layout_settings');
@@ -170,6 +295,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setRawBottles([]);
       setRefills([]);
       setServices([]);
+      setLighters([]);
       setLoading(false);
       return;
     }
@@ -296,12 +422,79 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    // 6. Weekly Tasks Subcollection
+    const weeklyTasksCol = collection(db, 'users', userId, 'weekly_tasks');
+    const unsubWeeklyTasks = onSnapshot(
+      weeklyTasksCol,
+      (snap) => {
+        const taskList: WeeklyTask[] = [];
+        snap.forEach((docSnap) => {
+          taskList.push({ id: docSnap.id, ...(docSnap.data() as any) });
+        });
+        setWeeklyTasks(taskList);
+      },
+      (err) => console.warn('Weekly tasks listener warning:', err)
+    );
+
+    // 7. Parts Document
+    const partsDocRef = doc(db, 'users', userId, 'settings', 'parts');
+    const unsubParts = onSnapshot(
+      partsDocRef,
+      (snap) => {
+        if (snap.exists() && Array.isArray(snap.data()?.parts)) {
+          setParts(snap.data()?.parts);
+          try {
+            localStorage.setItem('zippo_parts', JSON.stringify(snap.data()?.parts));
+          } catch (e) {}
+        }
+      },
+      (err) => console.warn('Parts listener warning:', err)
+    );
+
+    // 8. Lighters Subcollection
+    const lightersCol = collection(db, 'users', userId, 'lighters');
+    const unsubLighters = onSnapshot(
+      lightersCol,
+      async (snap) => {
+        const lighterList: Lighter[] = [];
+        snap.forEach((docSnap) => {
+          lighterList.push({ id: docSnap.id, ...(docSnap.data() as any) });
+        });
+
+        if (lighterList.length === 0) {
+          const defaultLighterId = 'lighter_default_' + userId.slice(0, 8);
+          const defaultLighter: Lighter = {
+            id: defaultLighterId,
+            userId,
+            name: 'Standard Zippo',
+            finish: 'Brushed Chrome',
+            isDefault: true,
+            parts: DEFAULT_PARTS,
+            createdAt: new Date().toISOString()
+          };
+          try {
+            await setDoc(doc(db, 'users', userId, 'lighters', defaultLighterId), defaultLighter);
+            setLighters([defaultLighter]);
+          } catch (e) {
+            console.warn('Note auto-seeding default lighter:', e);
+            setLighters([defaultLighter]);
+          }
+        } else {
+          setLighters(lighterList);
+        }
+      },
+      (err) => console.warn('Lighters snapshot listener error:', err)
+    );
+
     return () => {
       unsubProfile();
       unsubBottles();
       unsubRefills();
       unsubServices();
       unsubLayout();
+      unsubWeeklyTasks();
+      unsubParts();
+      unsubLighters();
     };
   }, [user]);
 
@@ -364,18 +557,34 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return unarchived.length > 0 ? unarchived[0] : bottles[0];
   }, [bottles, profile?.activeBottleId]);
 
+  // Active lighter: matching profile.activeLighterId or default
+  const activeLighter = useMemo(() => {
+    if (!lighters.length) return null;
+    if (profile?.activeLighterId) {
+      const found = lighters.find((l) => l.id === profile.activeLighterId);
+      if (found) return found;
+    }
+    const def = lighters.find((l) => l.isDefault);
+    return def || lighters[0];
+  }, [lighters, profile?.activeLighterId]);
+
   // Add Refill
-  const addRefill = async (amountMl: number, notes?: string) => {
+  const addRefill = async (amountMl: number, notes?: string, customLighterId?: string) => {
     if (!user) throw new Error('Must be signed in to log a refill.');
     const now = new Date().toISOString();
     const refillId = 'refill_' + Date.now();
     const currentBottle = activeBottle;
+    const targetLighter = customLighterId
+      ? lighters.find((l) => l.id === customLighterId) || activeLighter
+      : activeLighter;
 
     const newRefill: RefillRecord = {
       id: refillId,
       userId: user.uid,
       bottleId: currentBottle?.id || 'unassigned',
       bottleName: currentBottle ? `Bottle #${currentBottle.bottleNumber}` : 'Default Bottle',
+      lighterId: targetLighter?.id || 'lighter_default',
+      lighterName: targetLighter?.name || 'Standard Zippo',
       amountMl: Math.max(0, Number(amountMl)),
       timestamp: now,
       notes: notes || '',
@@ -556,14 +765,31 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfileSettings = async (settings: Partial<UserProfile>) => {
     if (!user) return;
-    setProfile((prev) => (prev ? { ...prev, ...settings } : null));
+    const cleanSettings = { ...settings };
+    delete (cleanSettings as any).bottlePassword; // Never store plain text password
+
+    setProfile((prev) => (prev ? { ...prev, ...cleanSettings } : null));
 
     try {
       setSyncStatus('syncing');
       await updateDoc(doc(db, 'users', user.uid), {
-        ...settings,
+        ...cleanSettings,
         updatedAt: new Date().toISOString()
       });
+
+      // Also persist security credentials specifically under users/{uid}/settings/security per spec
+      if (cleanSettings.passwordHash && cleanSettings.passwordSalt) {
+        await setDoc(
+          doc(db, 'users', user.uid, 'settings', 'security'),
+          {
+            passwordHash: cleanSettings.passwordHash,
+            passwordSalt: cleanSettings.passwordSalt,
+            updatedAt: new Date().toISOString()
+          },
+          { merge: true }
+        );
+      }
+
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
@@ -599,12 +825,695 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     await saveLayoutSettings(DEFAULT_LAYOUT_CONFIG);
   };
 
+  // Weekly Service Task Lifecycle & Sync
+  useEffect(() => {
+    if (!user) return;
+    if (profile?.weeklyServiceEnabled === false) return;
+
+    const { week, year } = getWeekNumber(new Date());
+    const taskId = `task_${year}_w${week}`;
+    const exists = weeklyTasks.some((t) => t.id === taskId);
+
+    if (!exists) {
+      // Calculate scheduled date for this week's serviceDay
+      const now = new Date();
+      const currentDay = now.getDay();
+      const targetDay = profile?.weeklyServiceDay ?? 6; // Saturday default
+      const diff = (targetDay - currentDay + 7) % 7;
+      const scheduledDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
+      const [sh, sm] = (profile?.weeklyServiceTime || '10:00').split(':').map((v) => parseInt(v, 10) || 0);
+      scheduledDateObj.setHours(sh, sm, 0, 0);
+
+      const focusIndex = ((week - 1) % SERVICE_FOCUS_ROUTINE.length + SERVICE_FOCUS_ROUTINE.length) % SERVICE_FOCUS_ROUTINE.length;
+      const routine = SERVICE_FOCUS_ROUTINE[focusIndex];
+
+      const initialSteps: WeeklyServiceStep[] = routine.steps.map((text, idx) => ({
+        id: `s_${idx + 1}`,
+        text,
+        checked: false
+      }));
+
+      const newTask: WeeklyTask = {
+        id: taskId,
+        userId: user.uid,
+        weekNumber: week,
+        year,
+        title: `Week ${week} · Zippo service: ${routine.title.toLowerCase()}`,
+        focus: routine.focus,
+        status: now.getTime() >= scheduledDateObj.getTime() ? 'due' : 'upcoming',
+        scheduledDate: scheduledDateObj.toISOString(),
+        steps: initialSteps,
+        safetyNote: routine.safetyNote,
+        createdAt: new Date().toISOString()
+      };
+
+      setWeeklyTasks((prev) => [newTask, ...prev]);
+
+      // Persist to Firestore
+      setDoc(doc(db, 'users', user.uid, 'weekly_tasks', taskId), newTask).catch((err) =>
+        console.warn('Failed to seed weekly task:', err)
+      );
+
+      // If AI enabled, fetch tailored checklist in background
+      if (profile?.aiEnabled ?? true) {
+        (async () => {
+          try {
+            const thisWeekRefills = refills.filter((r) => {
+              const diffDays = (Date.now() - new Date(r.timestamp).getTime()) / 86400000;
+              return diffDays <= 7;
+            }).length;
+
+            const res = await fetchWithAuth('/api/service-checklist', {
+              method: 'POST',
+              body: JSON.stringify({
+                weekNumber: week,
+                focus: routine.focus,
+                refillCountThisWeek: thisWeekRefills
+              })
+            });
+
+            if (res.ok) {
+              const aiData = await res.json();
+              if (Array.isArray(aiData.steps) && aiData.steps.length >= 3) {
+                const customizedSteps: WeeklyServiceStep[] = aiData.steps.map((text: string, idx: number) => ({
+                  id: `s_ai_${idx + 1}`,
+                  text,
+                  checked: false
+                }));
+
+                const aiUpdated: WeeklyTask = {
+                  ...newTask,
+                  steps: customizedSteps,
+                  safetyNote: aiData.safetyNote || routine.safetyNote,
+                  updatedAt: new Date().toISOString()
+                };
+
+                setWeeklyTasks((prev) => prev.map((t) => (t.id === taskId ? aiUpdated : t)));
+                await setDoc(doc(db, 'users', user.uid, 'weekly_tasks', taskId), aiUpdated, { merge: true });
+              }
+            }
+          } catch (e) {
+            // Non-critical, fallback routine is already active
+          }
+        })();
+      }
+    }
+
+    // Mark past uncompleted tasks as 'missed'
+    weeklyTasks.forEach(async (task) => {
+      const isPast = task.year < year || (task.year === year && task.weekNumber < week);
+      if (isPast && task.status !== 'done' && task.status !== 'skipped' && task.status !== 'missed') {
+        const missedUpdate: Partial<WeeklyTask> = { status: 'missed', updatedAt: new Date().toISOString() };
+        try {
+          await updateDoc(doc(db, 'users', user.uid, 'weekly_tasks', task.id), missedUpdate);
+        } catch (e) {}
+      }
+    });
+  }, [user, profile?.weeklyServiceEnabled, profile?.weeklyServiceDay, profile?.weeklyServiceTime]);
+
+  // Derived current weekly task
+  const currentWeeklyTask = useMemo<WeeklyTask | null>(() => {
+    const { week, year } = getWeekNumber(new Date());
+    const found = weeklyTasks.find(
+      (t) => t.id === `task_${year}_w${week}` || (t.weekNumber === week && t.year === year)
+    );
+
+    if (found) {
+      if (found.completedAt || found.status === 'done') return { ...found, status: 'done' };
+      if (found.status === 'skipped') return { ...found, status: 'skipped' };
+      if (found.snoozedUntil && new Date().toISOString() < found.snoozedUntil) {
+        return { ...found, status: 'upcoming' };
+      }
+      const isPastSchedule = new Date().toISOString() >= found.scheduledDate;
+      return {
+        ...found,
+        status: isPastSchedule ? 'due' : 'upcoming'
+      };
+    }
+
+    // Default placeholder while initial Firestore doc is created
+    const focusIndex = ((week - 1) % SERVICE_FOCUS_ROUTINE.length + SERVICE_FOCUS_ROUTINE.length) % SERVICE_FOCUS_ROUTINE.length;
+    const routine = SERVICE_FOCUS_ROUTINE[focusIndex];
+    const sched = new Date();
+    sched.setHours(10, 0, 0, 0);
+
+    return {
+      id: `task_${year}_w${week}`,
+      weekNumber: week,
+      year,
+      title: `Week ${week} · Zippo service: ${routine.title.toLowerCase()}`,
+      focus: routine.focus,
+      status: 'due',
+      scheduledDate: sched.toISOString(),
+      steps: routine.steps.map((text, idx) => ({ id: `s_${idx + 1}`, text, checked: false })),
+      safetyNote: routine.safetyNote,
+      createdAt: new Date().toISOString()
+    };
+  }, [weeklyTasks]);
+
+  // Derived past weekly tasks
+  const pastWeeklyTasks = useMemo(() => {
+    const { week, year } = getWeekNumber(new Date());
+    return weeklyTasks
+      .filter((t) => t.id !== `task_${year}_w${week}` && (t.weekNumber !== week || t.year !== year))
+      .map((t) => {
+        if (t.status !== 'done' && t.status !== 'skipped') {
+          return { ...t, status: 'missed' as const };
+        }
+        return t;
+      })
+      .sort((a, b) => (b.scheduledDate || '').localeCompare(a.scheduledDate || ''));
+  }, [weeklyTasks]);
+
+  // Service streak: consecutive weeks serviced
+  const serviceStreak = useMemo(() => {
+    const { week, year } = getWeekNumber(new Date());
+    let streak = 0;
+
+    const doneWeeks = new Set<string>();
+    weeklyTasks.forEach((t) => {
+      if (t.status === 'done' || t.completedAt) {
+        doneWeeks.add(`${t.year}_${t.weekNumber}`);
+      }
+    });
+    services.forEach((s) => {
+      if (s.serviceDate) {
+        const d = new Date(s.serviceDate);
+        if (!isNaN(d.getTime())) {
+          const wn = getWeekNumber(d);
+          doneWeeks.add(`${wn.year}_${wn.week}`);
+        }
+      }
+    });
+
+    if (doneWeeks.has(`${year}_${week}`)) {
+      streak += 1;
+    }
+
+    let checkYear = year;
+    let checkWeek = week - 1;
+    if (checkWeek < 1) {
+      checkYear -= 1;
+      checkWeek = 52;
+    }
+
+    while (doneWeeks.has(`${checkYear}_${checkWeek}`)) {
+      streak += 1;
+      checkWeek -= 1;
+      if (checkWeek < 1) {
+        checkYear -= 1;
+        checkWeek = 52;
+      }
+      if (streak > 52) break;
+    }
+
+    return streak;
+  }, [weeklyTasks, services]);
+
+  const toggleStepChecked = async (stepId: string) => {
+    if (!currentWeeklyTask) return;
+    const updatedSteps = currentWeeklyTask.steps.map((s) =>
+      s.id === stepId ? { ...s, checked: !s.checked } : s
+    );
+    const updatedTask: WeeklyTask = {
+      ...currentWeeklyTask,
+      steps: updatedSteps,
+      updatedAt: new Date().toISOString()
+    };
+
+    setWeeklyTasks((prev) => {
+      const exists = prev.some((t) => t.id === updatedTask.id);
+      return exists ? prev.map((t) => (t.id === updatedTask.id ? updatedTask : t)) : [updatedTask, ...prev];
+    });
+    triggerHaptic('light');
+
+    if (user) {
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'weekly_tasks', updatedTask.id), updatedTask, { merge: true });
+      } catch (err) {
+        console.warn('Error saving step checked state:', err);
+      }
+    }
+  };
+
+  const markWeeklyTaskDone = async (taskId: string, checkedStepIds?: string[], notes?: string) => {
+    const task = weeklyTasks.find((t) => t.id === taskId) || currentWeeklyTask;
+    if (!task) return;
+    const now = new Date().toISOString();
+
+    let steps = task.steps;
+    if (checkedStepIds && checkedStepIds.length > 0) {
+      steps = steps.map((s) => ({
+        ...s,
+        checked: checkedStepIds.includes(s.id) ? true : s.checked
+      }));
+    } else {
+      steps = steps.map((s) => ({ ...s, checked: true }));
+    }
+
+    const updatedTask: WeeklyTask = {
+      ...task,
+      steps,
+      status: 'done',
+      completedAt: now,
+      notes: notes || task.notes || '',
+      updatedAt: now
+    };
+
+    setWeeklyTasks((prev) => {
+      const exists = prev.some((t) => t.id === taskId);
+      return exists ? prev.map((t) => (t.id === taskId ? updatedTask : t)) : [updatedTask, ...prev];
+    });
+
+    if (user) {
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'weekly_tasks', taskId), updatedTask, { merge: true });
+      } catch (e) {
+        console.warn('Error marking weekly task done:', e);
+      }
+    }
+
+    // Automatically create a ServiceRecord in services subcollection
+    await logService({
+      serviceDate: now.split('T')[0],
+      weekTitle: task.title,
+      focus: task.focus,
+      status: 'done',
+      flintReplaced: task.focus.includes('flint') || (notes?.toLowerCase().includes('flint') ?? false),
+      wickTrimmed: task.focus.includes('wick') || (notes?.toLowerCase().includes('wick') ?? false),
+      rayonRepacked: task.focus.includes('cotton') || task.focus.includes('insert') || (notes?.toLowerCase().includes('cotton') ?? false),
+      feltPadInspected: task.focus.includes('insert') || (notes?.toLowerCase().includes('felt') ?? false),
+      chimneyCleaned: task.focus.includes('chimney') || task.focus.includes('deep clean') || (notes?.toLowerCase().includes('chimney') ?? false),
+      checkedItems: steps.filter((s) => s.checked).map((s) => s.text),
+      notes: notes || task.notes || ''
+    });
+
+    await cancelCurrentWeekServiceReminders();
+    triggerCelebration('Service Completed!', `${task.title} marked done ✓`);
+  };
+
+  const snoozeWeeklyTask = async (taskId: string, duration: '3h' | 'tomorrow') => {
+    const task = weeklyTasks.find((t) => t.id === taskId) || currentWeeklyTask;
+    if (!task) return;
+    const now = Date.now();
+    const snoozedUntil =
+      duration === '3h'
+        ? new Date(now + 3 * 3600 * 1000).toISOString()
+        : new Date(now + 24 * 3600 * 1000).toISOString();
+
+    const updatedTask: WeeklyTask = {
+      ...task,
+      snoozedUntil,
+      updatedAt: new Date().toISOString()
+    };
+
+    setWeeklyTasks((prev) => {
+      const exists = prev.some((t) => t.id === taskId);
+      return exists ? prev.map((t) => (t.id === taskId ? updatedTask : t)) : [updatedTask, ...prev];
+    });
+    triggerHaptic('light');
+
+    if (user) {
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'weekly_tasks', taskId), updatedTask, { merge: true });
+      } catch (e) {
+        console.warn('Error snoozing weekly task:', e);
+      }
+    }
+  };
+
+  const skipWeeklyTask = async (taskId: string) => {
+    const task = weeklyTasks.find((t) => t.id === taskId) || currentWeeklyTask;
+    if (!task) return;
+    const now = new Date().toISOString();
+    const updatedTask: WeeklyTask = {
+      ...task,
+      status: 'skipped',
+      updatedAt: now
+    };
+
+    setWeeklyTasks((prev) => {
+      const exists = prev.some((t) => t.id === taskId);
+      return exists ? prev.map((t) => (t.id === taskId ? updatedTask : t)) : [updatedTask, ...prev];
+    });
+    triggerHaptic('light');
+
+    if (user) {
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'weekly_tasks', taskId), updatedTask, { merge: true });
+      } catch (e) {
+        console.warn('Error skipping weekly task:', e);
+      }
+    }
+    await cancelCurrentWeekServiceReminders();
+  };
+
+  const updatePartReplaced = async (partId: 'flint' | 'wick' | 'cotton' | 'felt', date?: string) => {
+    const targetDate = date || new Date().toISOString().split('T')[0];
+    const updated = parts.map((p) =>
+      p.id === partId ? { ...p, lastReplacedDate: targetDate } : p
+    );
+    setParts(updated);
+    try {
+      localStorage.setItem('zippo_parts', JSON.stringify(updated));
+    } catch (e) {}
+
+    const partName = parts.find((p) => p.id === partId)?.name || 'Part';
+    triggerCelebration(`${partName} Replaced!`, 'Reminder interval reset');
+
+    if (user) {
+      try {
+        await setDoc(
+          doc(db, 'users', user.uid, 'settings', 'parts'),
+          { parts: updated, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+      } catch (e) {
+        console.warn('Error updating part replaced date:', e);
+      }
+    }
+  };
+
+  const updatePartInterval = async (partId: 'flint' | 'wick' | 'cotton' | 'felt', intervalDays: number) => {
+    const updated = parts.map((p) =>
+      p.id === partId ? { ...p, reminderIntervalDays: Math.max(1, intervalDays) } : p
+    );
+    setParts(updated);
+    try {
+      localStorage.setItem('zippo_parts', JSON.stringify(updated));
+    } catch (e) {}
+
+    if (user) {
+      try {
+        await setDoc(
+          doc(db, 'users', user.uid, 'settings', 'parts'),
+          { parts: updated, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+      } catch (e) {
+        console.warn('Error updating part interval:', e);
+      }
+    }
+  };
+
+  // Section 15a: Lighter Operations
+  const setActiveLighter = async (lighterId: string) => {
+    if (!user) return;
+    await updateProfileSettings({ activeLighterId: lighterId });
+    triggerHaptic('selection');
+  };
+
+  const addLighter = async (name: string, finish = 'Brushed Chrome'): Promise<string> => {
+    if (!user) throw new Error('Must be signed in.');
+    const id = 'lighter_' + Date.now();
+    const now = new Date().toISOString();
+    const newLighter: Lighter = {
+      id,
+      userId: user.uid,
+      name: name.trim(),
+      finish,
+      isDefault: lighters.length === 0,
+      parts: DEFAULT_PARTS,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    setLighters((prev) => [...prev, newLighter]);
+    triggerCelebration('Lighter Added!', name.trim());
+
+    try {
+      setSyncStatus('syncing');
+      await setDoc(doc(db, 'users', user.uid, 'lighters', id), newLighter);
+      if (lighters.length === 0) {
+        await updateProfileSettings({ activeLighterId: id });
+      }
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      return id;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}/lighters/${id}`);
+    }
+  };
+
+  const editLighter = async (id: string, updates: Partial<Lighter>) => {
+    if (!user) return;
+    setLighters((prev) => prev.map((l) => (l.id === id ? { ...l, ...updates } : l)));
+    triggerHaptic('light');
+
+    try {
+      setSyncStatus('syncing');
+      await updateDoc(doc(db, 'users', user.uid, 'lighters', id), {
+        ...updates,
+        updatedAt: new Date().toISOString()
+      });
+      if (updates.name) {
+        const associated = refills.filter((r) => r.lighterId === id);
+        for (const r of associated) {
+          updateDoc(doc(db, 'users', user.uid, 'refills', r.id), {
+            lighterName: updates.name
+          }).catch(() => {});
+        }
+      }
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/lighters/${id}`);
+    }
+  };
+
+  const deleteLighter = async (id: string, refillAction: 'move' | 'delete', targetLighterId?: string) => {
+    if (!user) return;
+    const targetLighter = targetLighterId ? lighters.find((l) => l.id === targetLighterId) : null;
+    const associatedRefills = refills.filter((r) => r.lighterId === id);
+
+    for (const r of associatedRefills) {
+      if (refillAction === 'move' && targetLighter) {
+        await updateDoc(doc(db, 'users', user.uid, 'refills', r.id), {
+          lighterId: targetLighter.id,
+          lighterName: targetLighter.name,
+          updatedAt: new Date().toISOString()
+        }).catch((e) => console.warn('Error moving refill lighter:', e));
+      } else if (refillAction === 'delete') {
+        await deleteDoc(doc(db, 'users', user.uid, 'refills', r.id)).catch((e) =>
+          console.warn('Error deleting refill with lighter:', e)
+        );
+      }
+    }
+
+    setLighters((prev) => prev.filter((l) => l.id !== id));
+    triggerHaptic('heavy');
+
+    try {
+      await deleteDoc(doc(db, 'users', user.uid, 'lighters', id));
+      if (profile?.activeLighterId === id) {
+        const remaining = lighters.filter((l) => l.id !== id);
+        if (remaining.length > 0) {
+          await updateProfileSettings({ activeLighterId: remaining[0].id });
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/lighters/${id}`);
+    }
+  };
+
+  const updateLighterPartReplaced = async (lighterId: string, partId: 'flint' | 'wick' | 'cotton' | 'felt', date?: string) => {
+    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetLighter = lighters.find((l) => l.id === lighterId);
+    const curParts = targetLighter?.parts?.length ? targetLighter.parts : DEFAULT_PARTS;
+    const updatedParts = curParts.map((p) =>
+      p.id === partId ? { ...p, lastReplacedDate: targetDate } : p
+    );
+
+    setLighters((prev) =>
+      prev.map((l) => (l.id === lighterId ? { ...l, parts: updatedParts } : l))
+    );
+
+    if (activeLighter?.id === lighterId) {
+      setParts(updatedParts);
+    }
+
+    triggerCelebration('Part Serviced!', `${partId.toUpperCase()} interval reset`);
+
+    if (user) {
+      try {
+        await updateDoc(doc(db, 'users', user.uid, 'lighters', lighterId), {
+          parts: updatedParts,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (e) {
+        console.warn('Error updating lighter part:', e);
+      }
+    }
+  };
+
+  const updateLighterPartInterval = async (lighterId: string, partId: 'flint' | 'wick' | 'cotton' | 'felt', intervalDays: number) => {
+    const targetLighter = lighters.find((l) => l.id === lighterId);
+    const curParts = targetLighter?.parts?.length ? targetLighter.parts : DEFAULT_PARTS;
+    const updatedParts = curParts.map((p) =>
+      p.id === partId ? { ...p, reminderIntervalDays: Math.max(1, intervalDays) } : p
+    );
+
+    setLighters((prev) =>
+      prev.map((l) => (l.id === lighterId ? { ...l, parts: updatedParts } : l))
+    );
+
+    if (activeLighter?.id === lighterId) {
+      setParts(updatedParts);
+    }
+
+    if (user) {
+      try {
+        await updateDoc(doc(db, 'users', user.uid, 'lighters', lighterId), {
+          parts: updatedParts,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (e) {
+        console.warn('Error updating lighter part interval:', e);
+      }
+    }
+  };
+
+  // Section 15d: App Lock (Biometrics & Screen Lock)
+  useEffect(() => {
+    if (profile?.appLockEnabled && typeof window !== 'undefined') {
+      const isNative = typeof (window as any).Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform?.();
+      if (isNative) {
+        setIsAppLocked(true);
+        registerAppLockListener(() => {
+          setIsAppLocked(true);
+        });
+        initAppLockBackgroundWatcher(true);
+      }
+    } else {
+      setIsAppLocked(false);
+    }
+  }, [profile?.appLockEnabled]);
+
+  const unlockApp = async (): Promise<boolean> => {
+    const ok = await authenticateWithBiometrics('Unlock Zippo Refill Tracker');
+    if (ok) {
+      setIsAppLocked(false);
+      return true;
+    }
+    return false;
+  };
+
+  const lockApp = () => {
+    if (profile?.appLockEnabled) {
+      setIsAppLocked(true);
+    }
+  };
+
+  // Section 15b: Backup & Restore
+  const exportBackupJson = (): string => {
+    const sanitizedProfile = profile ? { ...profile } : null;
+    if (sanitizedProfile) {
+      delete sanitizedProfile.passwordHash;
+      delete sanitizedProfile.passwordSalt;
+      delete (sanitizedProfile as any).bottlePassword;
+    }
+
+    const payload = {
+      app: 'Zippo Refill Tracker',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile: sanitizedProfile,
+      bottles: rawBottles,
+      lighters,
+      refills,
+      services,
+      weeklyTasks,
+      parts,
+      layoutSettings
+    };
+
+    return JSON.stringify(payload, null, 2);
+  };
+
+  const importBackupJson = async (jsonData: string) => {
+    if (!user) throw new Error('Must be signed in to import backup.');
+    const data = JSON.parse(jsonData);
+    if (!data || typeof data !== 'object') throw new Error('Invalid JSON backup file.');
+
+    let refillCount = 0;
+    let bottleCount = 0;
+    let lighterCount = 0;
+    let serviceCount = 0;
+
+    // Lighters
+    if (Array.isArray(data.lighters)) {
+      for (const item of data.lighters) {
+        if (item && item.id && !lighters.some((l) => l.id === item.id)) {
+          await setDoc(doc(db, 'users', user.uid, 'lighters', item.id), {
+            ...item,
+            userId: user.uid,
+            updatedAt: new Date().toISOString()
+          });
+          lighterCount++;
+        }
+      }
+    }
+
+    // Bottles
+    if (Array.isArray(data.bottles)) {
+      for (const item of data.bottles) {
+        if (item && item.id && !rawBottles.some((b) => b.id === item.id)) {
+          await setDoc(doc(db, 'users', user.uid, 'bottles', item.id), {
+            ...item,
+            userId: user.uid,
+            updatedAt: new Date().toISOString()
+          });
+          bottleCount++;
+        }
+      }
+    }
+
+    // Refills
+    if (Array.isArray(data.refills)) {
+      for (const item of data.refills) {
+        if (item && item.id && !refills.some((r) => r.id === item.id)) {
+          await setDoc(doc(db, 'users', user.uid, 'refills', item.id), {
+            ...item,
+            userId: user.uid,
+            updatedAt: new Date().toISOString()
+          });
+          refillCount++;
+        }
+      }
+    }
+
+    // Services
+    if (Array.isArray(data.services)) {
+      for (const item of data.services) {
+        if (item && item.id && !services.some((s) => s.id === item.id)) {
+          await setDoc(doc(db, 'users', user.uid, 'services', item.id), {
+            ...item,
+            userId: user.uid,
+            updatedAt: new Date().toISOString()
+          });
+          serviceCount++;
+        }
+      }
+    }
+
+    return {
+      refills: refillCount,
+      bottles: bottleCount,
+      lighters: lighterCount,
+      services: serviceCount
+    };
+  };
+
   return (
     <DataContext.Provider
       value={{
         profile,
         bottles,
         activeBottle,
+        lighters,
+        activeLighter,
+        setActiveLighter,
+        addLighter,
+        editLighter,
+        deleteLighter,
         refills,
         services,
         syncStatus,
@@ -621,9 +1530,26 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         addBottle,
         editBottle,
         deleteBottle,
+        currentWeeklyTask,
+        pastWeeklyTasks,
+        serviceStreak,
+        parts,
+        toggleStepChecked,
+        markWeeklyTaskDone,
+        snoozeWeeklyTask,
+        skipWeeklyTask,
+        updatePartReplaced,
+        updatePartInterval,
+        updateLighterPartReplaced,
+        updateLighterPartInterval,
         setActiveBottle,
         logService,
-        updateProfileSettings
+        updateProfileSettings,
+        isAppLocked,
+        unlockApp,
+        lockApp,
+        exportBackupJson,
+        importBackupJson
       }}
     >
       {children}

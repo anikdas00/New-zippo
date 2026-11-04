@@ -265,7 +265,7 @@ export function RefillHistory() {
                           return (
                             <div
                               key={refill.id}
-                              className="px-3.5 py-2.5 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                              className="history-row select-text px-3.5 py-2.5 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <span className="font-mono text-[11px] font-bold text-slate-400 dark:text-slate-500 w-6 shrink-0">

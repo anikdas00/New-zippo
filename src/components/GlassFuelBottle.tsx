@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState, useMemo } from 'react';
 import { FuelBottle } from '../types';
-import { AlertTriangle, Compass, Plus, Settings2 } from 'lucide-react';
+import { AlertTriangle, Compass, Plus, Settings2, Camera } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { formatDateTime } from '../utils/formatters';
 
@@ -8,6 +8,7 @@ interface GlassFuelBottleProps {
   bottle: FuelBottle | null;
   onOpenNewBottle: () => void;
   onOpenBottlesList?: () => void;
+  onCheckFuelLevel?: () => void;
   isDialogOpen?: boolean;
 }
 
@@ -15,6 +16,7 @@ export function GlassFuelBottle({
   bottle,
   onOpenNewBottle,
   onOpenBottlesList,
+  onCheckFuelLevel,
   isDialogOpen = false
 }: GlassFuelBottleProps) {
   const { profile } = useData();
@@ -466,6 +468,18 @@ export function GlassFuelBottle({
             >
               <Compass className="w-3.5 h-3.5" />
               <span>Enable Motion</span>
+            </button>
+          )}
+
+          {onCheckFuelLevel && profile?.aiEnabled !== false && (
+            <button
+              type="button"
+              onClick={onCheckFuelLevel}
+              title="Compare actual canister with photo via Gemini"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/25 shadow-2xs transition-colors"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Check Fuel</span>
             </button>
           )}
 

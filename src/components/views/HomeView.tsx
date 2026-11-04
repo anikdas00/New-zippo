@@ -40,7 +40,8 @@ import {
   Sparkles,
   History,
   Columns,
-  Square
+  Square,
+  ChevronDown
 } from 'lucide-react';
 import { useData, DEFAULT_LAYOUT_CONFIG } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -51,6 +52,7 @@ import { WeeklyServiceCard } from '../WeeklyServiceCard';
 import { DailyTipCard } from '../DailyTipCard';
 import { RefillHistory } from '../RefillHistory';
 import { LogRefillModal } from '../LogRefillModal';
+import { SmartAlertsBanner } from '../SmartAlertsBanner';
 import { CardMotion } from '../ui/CardMotion';
 import { triggerHaptic } from '../../utils/haptics';
 import { ActiveView, LayoutItemConfig } from '../../types';
@@ -266,10 +268,19 @@ function TilePreview({ item }: { item: LayoutItemConfig }) {
 }
 
 export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }: HomeViewProps) {
-  const { profile, layoutSettings, saveLayoutSettings, resetLayoutSettings } = useData();
+  const {
+    profile,
+    layoutSettings,
+    saveLayoutSettings,
+    resetLayoutSettings,
+    lighters,
+    activeLighter,
+    setActiveLighter
+  } = useData();
   const { showToast } = useToast();
 
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
+  const [isLighterPickerOpen, setIsLighterPickerOpen] = useState(false);
   const [internalLayoutMode, setInternalLayoutMode] = useState(isLayoutMode);
   const [localLayout, setLocalLayout] = useState<LayoutItemConfig[]>(layoutSettings);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -411,7 +422,69 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
 
       case 'refill-btn':
         return (
-          <CardMotion key="refill-btn" index={itemIndex} clickable={true} className="col-span-2">
+          <CardMotion key="refill-btn" index={itemIndex} clickable={true} className="col-span-2 space-y-2">
+            {/* Section 15a: Compact lighter chip picks the active lighter */}
+            <div className="flex items-center justify-between px-1">
+              <div className="relative inline-block">
+                <button
+                  type="button"
+                  onClick={() => setIsLighterPickerOpen(!isLighterPickerOpen)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 active:scale-95 transition-all shadow-xs cursor-pointer"
+                >
+                  <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
+                  <span className="truncate max-w-[150px]">{activeLighter?.name || 'Standard Zippo'}</span>
+                  <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
+                </button>
+
+                {isLighterPickerOpen && (
+                  <div className="absolute left-0 bottom-full mb-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1.5 z-40 animate-in fade-in zoom-in-95 duration-100">
+                    <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Switch Active Lighter
+                    </div>
+                    {lighters.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveLighter(l.id);
+                          setIsLighterPickerOpen(false);
+                          showToast(`Active lighter: ${l.name}`, 'info');
+                        }}
+                        className={`w-full text-left px-3 py-2 text-xs font-semibold flex items-center justify-between hover:bg-amber-500/10 transition-colors ${
+                          activeLighter?.id === l.id
+                            ? 'text-amber-600 dark:text-amber-400 font-bold bg-amber-500/5'
+                            : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <span className="truncate">{l.name}</span>
+                        {activeLighter?.id === l.id && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    ))}
+                    <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsLighterPickerOpen(false);
+                          onNavigate('lighters');
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                      >
+                        + Manage Lighters...
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('lighters')}
+                className="text-[11px] font-semibold text-slate-400 hover:text-amber-500 transition-colors cursor-pointer"
+              >
+                {lighters.length} {lighters.length === 1 ? 'lighter' : 'lighters'}
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setIsLogModalOpen(true)}
@@ -622,10 +695,14 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
     );
   }
 
-  // NORMAL MODE: 2-column responsive grid
+  // NORMAL MODE: 2-column responsive grid with smart alerts banner at the top
   return (
-    <div className="grid grid-cols-2 gap-3.5 pb-16 animate-in fade-in duration-200">
-      {localLayout.map((item) => renderItemContent(item))}
+    <div className="pb-16 animate-in fade-in duration-200 space-y-3.5">
+      <SmartAlertsBanner />
+
+      <div className="grid grid-cols-2 gap-3.5">
+        {localLayout.map((item) => renderItemContent(item))}
+      </div>
 
       {/* Log Refill Modal with typed verification ("add") */}
       <LogRefillModal

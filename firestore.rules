@@ -37,6 +37,16 @@ service cloud.firestore {
       match /settings/{settingId} {
         allow read, write: if isOwner(userId);
       }
+
+      // Weekly maintenance tasks
+      match /weekly_tasks/{taskId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Multiple lighters subcollection
+      match /lighters/{lighterId} {
+        allow read, write: if isOwner(userId);
+      }
     }
   }
 }

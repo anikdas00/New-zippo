@@ -21,6 +21,8 @@ import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { TimePeriod, FuelBottle, RefillRecord } from '../../types';
 import { formatDisplayDate, safeNumber, formatSafeNumber } from '../../utils/formatters';
+import { fetchWithAuth, isApiConfigured } from '../../utils/api';
+import { MonthlyReportCardModal } from '../MonthlyReportCardModal';
 
 interface SmartInsightsViewProps {
   onBack?: () => void;
@@ -28,10 +30,12 @@ interface SmartInsightsViewProps {
 }
 
 export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsViewProps) {
-  const { profile, refills, bottles, activeBottle, updateProfileSettings, loading } = useData();
+  const { profile, refills, bottles, activeBottle, updateProfileSettings, loading, lighters, activeLighter } = useData();
   const { showToast } = useToast();
 
   const [period, setPeriod] = useState<TimePeriod>('all');
+  const [selectedLighterFilter, setSelectedLighterFilter] = useState<string>('all');
+  const [isReportCardOpen, setIsReportCardOpen] = useState<boolean>(false);
   const [aiHighlights, setAiHighlights] = useState<string[]>([]);
   const [loadingAi, setLoadingAi] = useState<boolean>(false);
   const [suggestedRefillAmount, setSuggestedRefillAmount] = useState<number | null>(null);
@@ -40,14 +44,22 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
   const defaultAmount = profile?.defaultRefillAmount || 9;
   const isAiEnabled = profile?.aiEnabled !== false;
 
-  // 1. Filter refills by active time period
+  // 1. Filter refills by lighter and active time period
   const now = Date.now();
   const filteredRefills = useMemo(() => {
-    if (period === 'all') return refills;
+    let list = refills;
+    if (selectedLighterFilter !== 'all') {
+      list = list.filter(
+        (r) =>
+          r.lighterId === selectedLighterFilter ||
+          (!r.lighterId && selectedLighterFilter.includes('default'))
+      );
+    }
+    if (period === 'all') return list;
     const days = period === '7d' ? 7 : period === '30d' ? 30 : 90;
     const cutoff = now - days * 24 * 60 * 60 * 1000;
-    return refills.filter((r) => new Date(r.timestamp).getTime() >= cutoff);
-  }, [refills, period, now]);
+    return list.filter((r) => new Date(r.timestamp).getTime() >= cutoff);
+  }, [refills, period, now, selectedLighterFilter]);
 
   // Sort refills chronologically for interval calculations
   const sortedRefillsAsc = useMemo(() => {
@@ -390,6 +402,12 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
     let isCancelled = false;
 
     const fetchHighlights = async () => {
+      // If server is not reachable or not configured in native app
+      if (!isApiConfigured()) {
+        setAiHighlights([]);
+        return;
+      }
+
       setLoadingAi(true);
       try {
         const recent5 = refills.slice(0, 5);
@@ -411,16 +429,23 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
           period
         };
 
-        const res = await fetch('/api/ai-insights', {
+        const res = await fetchWithAuth('/api/ai/highlights', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
 
-        if (!res.ok) throw new Error(`API error ${res.status}`);
+        if (!res.ok) {
+          // Gracefully handle server response error
+          if (!isCancelled) {
+            setAiHighlights([]);
+          }
+          return;
+        }
+
         const data = await res.json();
         if (!isCancelled) {
-          if (Array.isArray(data.highlights)) {
+          if (Array.isArray(data.highlights) && data.highlights.length > 0) {
             setAiHighlights(data.highlights.slice(0, 3));
           } else if (data.insight) {
             const lines = String(data.insight)
@@ -429,13 +454,18 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
               .filter(Boolean)
               .slice(0, 3);
             setAiHighlights(lines);
+          } else {
+            setAiHighlights([]);
           }
           if (data.suggestedDefaultMl && Math.abs(data.suggestedDefaultMl - defaultAmount) >= 1) {
             setSuggestedRefillAmount(data.suggestedDefaultMl);
           }
         }
       } catch (err) {
-        console.warn('AI highlights request failed:', err);
+        // Quietly catch network or server errors so insights page never breaks
+        if (!isCancelled) {
+          setAiHighlights([]);
+        }
       } finally {
         if (!isCancelled) setLoadingAi(false);
       }
@@ -544,18 +574,30 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleShare}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 active:scale-95 transition-all text-xs font-bold border border-amber-500/20 shadow-xs cursor-pointer"
-        >
-          <Share2 className="w-3.5 h-3.5" />
-          <span>Share</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsReportCardOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white transition-all text-xs font-bold shadow-md shadow-orange-500/20 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Report Card</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShare}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 active:scale-95 transition-all text-xs font-bold border border-amber-500/20 shadow-xs cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Share</span>
+          </button>
+        </div>
       </div>
 
-      {/* 2. Sticky Period Switch */}
-      <div className="sticky top-16 z-30 py-2 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/60">
+      {/* 2. Sticky Period & Lighter Filter Controls */}
+      <div className="sticky top-16 z-30 py-2 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/60 space-y-2">
+        {/* Period Selector */}
         <div className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-slate-200/80 dark:bg-slate-900/90 border border-slate-300/60 dark:border-slate-800/80">
           {(
             [
@@ -579,6 +621,47 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
             </button>
           ))}
         </div>
+
+        {/* Section 15a: Lighter Filter Chips */}
+        {lighters.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar text-xs">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5">
+              Lighter:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedLighterFilter('all')}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                selectedLighterFilter === 'all'
+                  ? 'bg-amber-500 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              All Lighters ({refills.length})
+            </button>
+            {lighters.map((l) => {
+              const count = refills.filter(
+                (r) => r.lighterId === l.id || (!r.lighterId && l.id.includes('default'))
+              ).length;
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setSelectedLighterFilter(l.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1 ${
+                    selectedLighterFilter === l.id
+                      ? 'bg-amber-500 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <Flame className="w-3 h-3" />
+                  <span>{l.name}</span>
+                  <span className="opacity-70 text-[10px]">({count})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 3. AI Highlights (Top section) */}
@@ -610,7 +693,11 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
               <p className="text-xs text-slate-500 dark:text-slate-400 italic">
                 {loadingAi
                   ? 'Calculating insights for selected timeframe...'
-                  : 'Log more lighter refills to generate tailored fuel intelligence.'}
+                  : !isApiConfigured()
+                  ? 'AI needs an internet connection.'
+                  : refills.length < 2
+                  ? 'Log 2+ refills to generate tailored fuel intelligence.'
+                  : 'AI needs an internet connection.'}
               </p>
             )}
           </div>
@@ -630,6 +717,10 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
               </button>
             </div>
           )}
+
+          <div className="flex justify-end pt-1 border-t border-amber-500/10">
+            <span className="text-[10px] text-slate-400 italic">AI-generated, may be wrong</span>
+          </div>
         </div>
       )}
 
@@ -1068,6 +1159,12 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
           )}
         </div>
       </div>
+
+      {/* Monthly Report Card Modal */}
+      <MonthlyReportCardModal
+        isOpen={isReportCardOpen}
+        onClose={() => setIsReportCardOpen(false)}
+      />
     </div>
   );
 }

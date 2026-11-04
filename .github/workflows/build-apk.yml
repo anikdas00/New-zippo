@@ -20,62 +20,34 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'npm'
 
-      - name: ☕ Setup Java JDK
+      - name: ☕ Setup Java JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: 21
+          java-version: 17
 
-      - name: 🐘 Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: 🤖 Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 📜 Accept Android SDK Licenses
+        run: yes | sdkmanager --licenses || true
 
       - name: 📦 Install Node dependencies
-        run: |
-          mkdir -p /tmp/npm-cache
-          npm cache clean --force || true
-          npm install --cache /tmp/npm-cache --prefer-online --legacy-peer-deps --no-audit --no-fund
+        run: npm install --legacy-peer-deps
 
       - name: 🔨 Build Vite web app
         run: npm run build
 
-      - name: 📱 Prepare & Sync Capacitor Android
+      - name: 📱 Configure & Sync Capacitor Android
         run: |
-          if [ ! -f "android/gradlew" ]; then
-            echo "Gradle wrapper not found. Generating fresh Android platform..."
-            rm -rf android
-            npx cap add android
-          fi
-
-          # Ensure rgcfaIncludeGoogle = true in variables.gradle
-          if [ -f "android/variables.gradle" ]; then
-            if ! grep -q "rgcfaIncludeGoogle" android/variables.gradle; then
-              sed -i 's/ext {/ext {\n    rgcfaIncludeGoogle = true/' android/variables.gradle
-            fi
-          fi
-
-          mkdir -p android/app/src/main/java/com/zipporefilltracker/app
-          cat << 'EOF' > android/app/src/main/java/com/zipporefilltracker/app/MainActivity.java
-package com.zipporefilltracker.app;
-
-import android.os.Bundle;
-import com.getcapacitor.BridgeActivity;
-import io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;
-
-public class MainActivity extends BridgeActivity {
-    @Override
-    public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(FirebaseAuthenticationPlugin.class);
-        super.onCreate(savedInstanceState);
-    }
-}
-EOF
-
+          # Ensure google-services.json is present (from Secret or default fallback)
           if [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
-            echo "Writing google-services.json from GitHub Secrets..."
+            echo "Using GOOGLE_SERVICES_JSON from GitHub Secrets..."
             echo "${{ secrets.GOOGLE_SERVICES_JSON }}" > android/app/google-services.json
           elif [ ! -f "android/app/google-services.json" ]; then
-            echo "Generating default google-services.json..."
+            echo "Generating fallback google-services.json..."
             cat << 'EOF' > android/app/google-services.json
 {
   "project_info": {
@@ -119,23 +91,25 @@ EOF
 EOF
           fi
 
+          # Ensure MainActivity is clean standard BridgeActivity
+          mkdir -p android/app/src/main/java/com/zipporefilltracker/app
+          cat << 'EOF' > android/app/src/main/java/com/zipporefilltracker/app/MainActivity.java
+package com.zipporefilltracker.app;
+
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {}
+EOF
+
+          # Sync web code and native plugins into Android
           npx cap sync android
 
       - name: 🔑 Grant execute permission for gradlew
-        run: |
-          if [ -f "android/gradlew" ]; then
-            chmod +x android/gradlew
-          fi
+        run: chmod +x android/gradlew
 
       - name: ⚙️ Build Debug APK
-        run: |
-          cd android
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace --no-daemon
 
       - name: 📤 Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

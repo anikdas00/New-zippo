@@ -171,10 +171,10 @@ export function DailyTipCard() {
   };
 
   return (
-    <div className="rounded-2xl p-4 bg-gradient-to-br from-amber-500/10 via-orange-500/5 to-transparent border border-amber-200/60 dark:border-amber-900/40 shadow-xs relative overflow-hidden space-y-2.5">
+    <div className="rounded-[24px] p-4 bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-xs relative overflow-hidden space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-full bg-[var(--md-sys-color-tertiary-container)] text-[var(--md-sys-color-on-tertiary-container)] flex items-center justify-center shrink-0">
             <Lightbulb className="w-4 h-4" />
           </div>
           <div>

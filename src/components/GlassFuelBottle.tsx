@@ -437,23 +437,23 @@ export function GlassFuelBottle({
   const surfaceTopPercent = 100 - fillPercentage;
 
   return (
-    <div className="relative w-full rounded-3xl p-4 sm:p-5 border border-slate-200/60 dark:border-slate-800/80 backdrop-blur-xs transition-all overflow-hidden">
+    <div className="relative w-full rounded-[28px] p-4 sm:p-5 bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-xs transition-all overflow-hidden">
       {/* Top Action Header */}
       <div className="flex items-center justify-between mb-3 z-10 relative">
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-            Active Fuel Canister
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]">
+            Active Canister
           </span>
           {isZero ? (
-            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
               Empty
             </span>
           ) : isRed ? (
-            <span className="flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 animate-pulse">
+            <span className="flex items-center gap-1 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 animate-pulse">
               <AlertTriangle className="w-3 h-3" /> Running Low
             </span>
           ) : isOrange ? (
-            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300">
+            <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
               Low Reserve
             </span>
           ) : null}
@@ -464,10 +464,10 @@ export function GlassFuelBottle({
             <button
               type="button"
               onClick={requestMotionPermission}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-2xs"
+              className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-2xs hover:brightness-105 active:scale-95 transition-all"
             >
               <Compass className="w-3.5 h-3.5" />
-              <span>Enable Motion</span>
+              <span>Motion</span>
             </button>
           )}
 
@@ -476,19 +476,19 @@ export function GlassFuelBottle({
               type="button"
               onClick={onCheckFuelLevel}
               title="Compare actual canister with photo via Gemini"
-              className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/25 shadow-2xs transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] hover:brightness-95 active:scale-95 transition-all cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Check Fuel</span>
+              <span className="hidden sm:inline">AI Check</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onOpenNewBottle}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/80 shadow-2xs transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--md-sys-color-surface-container-highest)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 hover:bg-[var(--md-sys-color-surface-container-high)] active:scale-95 transition-all cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-amber-500" />
+            <Plus className="w-3.5 h-3.5 text-[var(--md-sys-color-primary)]" />
             <span>New Bottle</span>
           </button>
         </div>

@@ -883,7 +883,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               return diffDays <= 7;
             }).length;
 
-            const res = await fetchWithAuth('/api/service-checklist', {
+            const res = await fetchWithAuth('/api/ai/checklist', {
               method: 'POST',
               body: JSON.stringify({
                 weekNumber: week,

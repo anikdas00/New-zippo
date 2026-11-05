@@ -88,7 +88,7 @@ export function SingleSummaryCard({ id, width = 'half' }: SingleSummaryCardProps
     bottles.reduce((sum, b) => sum + (Number(b.price || b.pricePaid) || 0), 0)
   );
 
-  const containerClasses = `rounded-2xl p-3.5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs h-full flex flex-col justify-between transition-transform active:scale-[0.98] ${
+  const containerClasses = `rounded-[24px] p-4 bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-xs hover:shadow-sm transition-all duration-200 h-full flex flex-col justify-between ${
     width === 'full' ? 'col-span-2' : 'col-span-1'
   }`;
 
@@ -96,9 +96,9 @@ export function SingleSummaryCard({ id, width = 'half' }: SingleSummaryCardProps
     case 'summary-total-fuel':
       return (
         <div className={containerClasses}>
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider">Total Fuel</span>
-            <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center">
+          <div className="flex items-center justify-between text-[var(--md-sys-color-on-surface-variant)] mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider">Total Fuel</span>
+            <div className="w-7 h-7 rounded-full bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] flex items-center justify-center">
               <Layers className="w-3.5 h-3.5" />
             </div>
           </div>

@@ -21,6 +21,7 @@ import {
   Fingerprint
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useData } from '../../context/DataContext';
@@ -59,6 +60,17 @@ export function SettingsView() {
   const [motionEnabled, setMotionEnabled] = useState<boolean>(
     profile?.motionEnabled ?? true
   );
+  const [appVersionStr, setAppVersionStr] = useState<string>('1.0.0 (1)');
+
+  useEffect(() => {
+    App.getInfo()
+      .then((info) => {
+        setAppVersionStr(`${info.version || '1.0.0'} (Build ${info.build || '1'})`);
+      })
+      .catch(() => {
+        setAppVersionStr('1.0.0 (1)');
+      });
+  }, []);
 
   // Weekly service
   const [serviceEnabled, setServiceEnabled] = useState<boolean>(
@@ -928,6 +940,16 @@ export function SettingsView() {
           <LogOut className="w-4 h-4" />
           <span>Sign Out of ({user?.email})</span>
         </button>
+      </div>
+
+      {/* App Version Info */}
+      <div className="pt-4 text-center text-xs text-slate-400 dark:text-slate-500 space-y-0.5 pb-6">
+        <p className="font-semibold text-slate-500 dark:text-slate-400">
+          Zippo Refill Tracker v{appVersionStr}
+        </p>
+        <p className="text-[10px]">
+          Precision Lighter Fluid Maintenance Log
+        </p>
       </div>
     </div>
   );

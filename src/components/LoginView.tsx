@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Flame, AlertCircle, RefreshCw, Sparkles, ShieldCheck } from 'lucide-react';
+import { Flame, AlertCircle, RefreshCw, Sparkles, ShieldCheck, Copy, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { getLoginErrorHint } from '../utils/authErrorHints';
 
 export function LoginView() {
   const { signInWithGoogle, authError, clearAuthError } = useAuth();
   const [signingIn, setSigningIn] = useState(false);
+  const [copiedDetails, setCopiedDetails] = useState(false);
 
   const handleSignIn = async () => {
     setSigningIn(true);
@@ -67,34 +69,63 @@ export function LoginView() {
       {/* Bottom Action Area */}
       <div className="w-full space-y-4 z-10 pb-6">
         {/* Error Notification if login fails */}
-        {authError && (
-          <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-left space-y-2">
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-              <div className="text-xs">
-                <p className="font-bold text-rose-800 dark:text-rose-300">
-                  Authentication Failed
-                </p>
-                <p className="text-rose-700 dark:text-rose-400 mt-0.5">
-                  {authError.message}
-                </p>
-                {authError.code && (
-                  <p className="font-mono text-[10px] text-rose-500 mt-1">
-                    Code: {authError.code}
+        {authError && (() => {
+          const { hint, rawCode } = getLoginErrorHint(authError.code, authError.message);
+          return (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-left space-y-3 shadow-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="text-xs min-w-0 flex-1">
+                  <p className="font-bold text-rose-800 dark:text-rose-300">
+                    Sign-In Failed
                   </p>
-                )}
+                  <p className="text-rose-700 dark:text-rose-400 mt-0.5 leading-relaxed font-medium">
+                    {hint}
+                  </p>
+                  <p className="font-mono text-[10px] text-rose-600/70 dark:text-rose-400/70 mt-1 truncate">
+                    Code: {rawCode}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleSignIn}
+                  className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const details = `Sign-in Error: ${hint}\nCode: ${rawCode}\nDetails: ${authError.message}\nTime: ${new Date().toISOString()}`;
+                    try {
+                      await navigator.clipboard.writeText(details);
+                      setCopiedDetails(true);
+                      setTimeout(() => setCopiedDetails(false), 2000);
+                    } catch {}
+                  }}
+                  className="py-2 px-3 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {copiedDetails ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy details</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleSignIn}
-              className="w-full py-1.5 px-3 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Retry Sign-In</span>
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Universal Google Sign In Button */}
         <button

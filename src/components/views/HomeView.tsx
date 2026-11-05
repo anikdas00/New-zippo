@@ -429,16 +429,16 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
                 <button
                   type="button"
                   onClick={() => setIsLighterPickerOpen(!isLighterPickerOpen)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 active:scale-95 transition-all shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[12px] text-xs font-semibold bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/35 hover:bg-[var(--md-sys-color-surface-container-highest)] active:scale-95 transition-all shadow-xs cursor-pointer"
                 >
-                  <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
+                  <Flame className="w-3.5 h-3.5 fill-[var(--md-sys-color-primary)] text-[var(--md-sys-color-primary)] shrink-0" />
                   <span className="truncate max-w-[150px]">{activeLighter?.name || 'Standard Zippo'}</span>
                   <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
                 </button>
 
                 {isLighterPickerOpen && (
-                  <div className="absolute left-0 bottom-full mb-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1.5 z-40 animate-in fade-in zoom-in-95 duration-100">
-                    <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="absolute left-0 bottom-full mb-2 w-56 rounded-[20px] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-xl py-2 z-40 animate-in fade-in zoom-in-95 duration-100">
+                    <div className="px-3.5 py-1.5 border-b border-[var(--md-sys-color-outline-variant)]/20 text-[10px] font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
                       Switch Active Lighter
                     </div>
                     {lighters.map((l) => (
@@ -450,24 +450,24 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
                           setIsLighterPickerOpen(false);
                           showToast(`Active lighter: ${l.name}`, 'info');
                         }}
-                        className={`w-full text-left px-3 py-2 text-xs font-semibold flex items-center justify-between hover:bg-amber-500/10 transition-colors ${
+                        className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between hover:bg-[var(--md-sys-color-surface-container-highest)] transition-colors ${
                           activeLighter?.id === l.id
-                            ? 'text-amber-600 dark:text-amber-400 font-bold bg-amber-500/5'
-                            : 'text-slate-700 dark:text-slate-300'
+                            ? 'text-[var(--md-sys-color-primary)] font-bold bg-[var(--md-sys-color-primary-container)]/30'
+                            : 'text-[var(--md-sys-color-on-surface)]'
                         }`}
                       >
                         <span className="truncate">{l.name}</span>
                         {activeLighter?.id === l.id && <Check className="w-3.5 h-3.5 shrink-0" />}
                       </button>
                     ))}
-                    <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="pt-1 border-t border-[var(--md-sys-color-outline-variant)]/20">
                       <button
                         type="button"
                         onClick={() => {
                           setIsLighterPickerOpen(false);
                           onNavigate('lighters');
                         }}
-                        className="w-full text-left px-3 py-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                        className="w-full text-left px-3.5 py-1.5 text-[11px] font-bold text-[var(--md-sys-color-primary)] hover:underline"
                       >
                         + Manage Lighters...
                       </button>
@@ -479,7 +479,7 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
               <button
                 type="button"
                 onClick={() => onNavigate('lighters')}
-                className="text-[11px] font-semibold text-slate-400 hover:text-amber-500 transition-colors cursor-pointer"
+                className="text-[11px] font-semibold text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-primary)] transition-colors cursor-pointer"
               >
                 {lighters.length} {lighters.length === 1 ? 'lighter' : 'lighters'}
               </button>
@@ -488,11 +488,11 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
             <button
               type="button"
               onClick={() => setIsLogModalOpen(true)}
-              className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:from-amber-600 hover:via-orange-600 hover:to-red-600 active:scale-[0.98] transition-all text-white font-extrabold text-lg shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 cursor-pointer focus:outline-none focus:ring-4 focus:ring-orange-500/30"
+              className="w-full py-4 px-6 rounded-[24px] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105 active:scale-[0.98] transition-all font-bold text-base shadow-md hover:shadow-lg flex items-center justify-center gap-2.5 cursor-pointer focus:outline-none focus:ring-4 focus:ring-[var(--md-sys-color-primary)]/30"
             >
-              <span className="text-2xl">⛽</span>
+              <Fuel className="w-5 h-5" />
               <span>Log Refill</span>
-              <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full font-mono font-medium ml-1">
+              <span className="text-xs bg-[var(--md-sys-color-on-primary)]/20 px-2.5 py-0.5 rounded-full font-mono font-semibold ml-1">
                 {profile?.defaultRefillAmount || 9} ML
               </span>
             </button>

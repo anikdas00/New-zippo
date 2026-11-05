@@ -13,3 +13,8 @@ android/app/build/
 android/build/
 *.apk
 *.aab
+*.keystore
+*.jks
+
+# Ignore AI Studio attached media/screenshots
+**/aistudio/

@@ -13,7 +13,8 @@ import {
   Laptop,
   Check,
   Flame,
-  Database
+  Database,
+  Activity
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -74,6 +75,7 @@ export function ProfileDropdown({
     { id: 'service', label: 'Service & parts', icon: <Wrench className="w-5 h-5" /> },
     { id: 'layout', label: 'Customize layout', icon: <SlidersHorizontal className="w-5 h-5" /> },
     { id: 'backup', label: 'Backup & Restore', icon: <Database className="w-5 h-5 text-amber-500" /> },
+    { id: 'diagnostics', label: 'Diagnostics', icon: <Activity className="w-5 h-5 text-indigo-500" /> },
     { id: 'settings', label: 'Settings', icon: <Settings className="w-5 h-5" /> },
   ];
 
@@ -89,53 +91,53 @@ export function ProfileDropdown({
           right: `${right}px`,
           maxHeight: 'calc(100vh - 80px)'
         }}
-        className="pointer-events-auto fixed w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl py-2 overflow-y-auto animate-in fade-in zoom-in-95 duration-150 origin-top-right z-50"
+        className="pointer-events-auto fixed w-72 rounded-[24px] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl py-2 overflow-y-auto animate-in fade-in zoom-in-95 duration-150 origin-top-right z-50"
       >
         {/* User Identity Header */}
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
+        <div className="px-4 py-3 border-b border-[var(--md-sys-color-outline-variant)]/20 flex items-center gap-3">
           {user?.photoURL ? (
             <img
               src={user.photoURL}
               alt={user.displayName || 'User'}
-              className="w-10 h-10 rounded-full border border-amber-500/30 object-cover shrink-0"
+              className="w-10 h-10 rounded-full border border-[var(--md-sys-color-primary)]/40 object-cover shrink-0"
             />
           ) : (
-            <div className="w-10 h-10 rounded-full bg-amber-500/20 text-amber-500 font-bold flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-full bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-bold flex items-center justify-center shrink-0">
               {(user?.displayName || user?.email || 'Z')[0].toUpperCase()}
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+            <p className="text-sm font-bold text-[var(--md-sys-color-on-surface)] truncate">
               {user?.displayName || 'Zippo Owner'}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            <p className="text-xs text-[var(--md-sys-color-on-surface-variant)] truncate">
               {user?.email || 'Logged in'}
             </p>
           </div>
         </div>
 
-        {/* Theme Switcher Bar */}
-        <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800/80">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 px-1">
+        {/* Theme Switcher Bar (Material 3 Segmented Button) */}
+        <div className="px-3 py-2 border-b border-[var(--md-sys-color-outline-variant)]/20">
+          <div className="flex items-center justify-between text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)] mb-1.5 px-1">
             <span>Theme</span>
-            <span className="capitalize text-amber-600 dark:text-amber-400 text-[11px]">{theme}</span>
+            <span className="capitalize text-[var(--md-sys-color-primary)] font-bold text-[11px]">{theme}</span>
           </div>
-          <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl">
+          <div className="grid grid-cols-3 gap-1 bg-[var(--md-sys-color-surface-container-highest)] p-1 rounded-full border border-[var(--md-sys-color-outline-variant)]/25">
             {(
               [
                 { mode: 'light', label: 'Light', icon: <Sun className="w-3.5 h-3.5" /> },
                 { mode: 'dark', label: 'Dark', icon: <Moon className="w-3.5 h-3.5" /> },
-                { mode: 'system', label: 'System', icon: <Laptop className="w-3.5 h-3.5" /> }
+                { mode: 'system', label: 'Auto', icon: <Laptop className="w-3.5 h-3.5" /> }
               ] as const
             ).map((item) => (
               <button
                 key={item.mode}
                 type="button"
                 onClick={() => setTheme(item.mode as ThemeMode)}
-                className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded-full transition-all cursor-pointer ${
                   theme === item.mode
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] shadow-xs'
+                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                 }`}
               >
                 {item.icon}

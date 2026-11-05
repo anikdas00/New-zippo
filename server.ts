@@ -133,41 +133,85 @@ async function requireAuthAndRateLimit(req: express.Request, res: express.Respon
   }
 }
 
+/**
+ * Calculates raw byte size of a base64 string
+ */
+function getBase64ByteSize(base64Str: unknown): number {
+  if (typeof base64Str !== 'string') return 0;
+  const clean = base64Str.replace(/^data:[^;]+;base64,/, '').trim();
+  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+}
+
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
+const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // 2 MB
+
 // ==========================================
-// GEMINI AI ROUTES (Section 14)
+// HEALTH CHECK ROUTE (Public, no auth)
+// ==========================================
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    time: new Date().toISOString()
+  });
+});
+
+// ==========================================
+// GEMINI AI ROUTES (All under /api/ai/...)
 // ==========================================
 
-// 1. Check user's current daily AI usage
-app.get('/api/ai/usage', async (req, res) => {
+// 1. /api/ai/usage: Check user's current daily AI usage
+app.get('/api/ai/usage', requireAuthAndRateLimit, async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    const user = await verifyFirebaseToken(authHeader);
-    if (!user) {
-      return res.status(401).json({ error: 'Unauthorized', code: 'UNAUTHORIZED' });
-    }
+    const user = (req as any).user;
     const status = getAiUsageStatus(user.uid);
     res.json(status);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.message, code: 'SERVER_ERROR' });
   }
 });
 
 // 2. /api/ai/parse: Quick Log text/voice parser
 app.post('/api/ai/parse', requireAuthAndRateLimit, async (req, res) => {
   try {
-    const body = req.body || {};
+    const body = req.body;
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ error: 'Invalid request body.', code: 'INVALID_BODY' });
+    }
+
+    if (body.audioBase64) {
+      const audioSize = getBase64ByteSize(body.audioBase64);
+      if (audioSize > MAX_AUDIO_BYTES) {
+        return res.status(413).json({
+          error: `Audio upload exceeds maximum allowed size of 2 MB (${(audioSize / (1024 * 1024)).toFixed(1)} MB).`,
+          code: 'PAYLOAD_TOO_LARGE'
+        });
+      }
+    }
+
+    if (!body.text && !body.audioBase64) {
+      return res.status(400).json({
+        error: 'Either text prompt or audioBase64 recording is required.',
+        code: 'MISSING_REQUIRED_FIELD'
+      });
+    }
+
     const result = await parseQuickLog(body);
     res.json(result);
   } catch (err: any) {
     console.error('Express /api/ai/parse Error:', err);
-    res.status(500).json({ error: err.message || 'Failed to parse quick log' });
+    res.status(500).json({ error: err.message || 'Failed to parse quick log', code: 'PARSE_ERROR' });
   }
 });
 
-// 3. /api/ai/highlights: Smart highlights for Insights page
+// 3. /api/ai/highlights: Smart fuel highlights for Insights page
 app.post('/api/ai/highlights', requireAuthAndRateLimit, async (req, res) => {
   try {
-    const data = req.body || {};
+    const data = req.body;
+    if (!data || typeof data !== 'object') {
+      return res.status(400).json({ error: 'Invalid request body.', code: 'INVALID_BODY' });
+    }
+
     const result = await generateSmartFuelHighlights(data);
     res.json({
       highlights: result.highlights,
@@ -177,46 +221,60 @@ app.post('/api/ai/highlights', requireAuthAndRateLimit, async (req, res) => {
     });
   } catch (err: any) {
     console.error('Express /api/ai/highlights Error:', err);
-    res.status(500).json({ error: err.message || 'Failed to generate highlights' });
+    res.status(500).json({ error: err.message || 'Failed to generate highlights', code: 'AI_ERROR' });
   }
 });
 
 // 4. /api/ai/scan: Photo features (label/receipt scan or fuel level estimate)
 app.post('/api/ai/scan', requireAuthAndRateLimit, async (req, res) => {
   try {
-    const body = req.body || {};
-    if (!body.imageBase64) {
-      return res.status(400).json({ error: 'imageBase64 is required.' });
+    const body = req.body;
+    if (!body || typeof body !== 'object' || !body.imageBase64) {
+      return res.status(400).json({ error: 'imageBase64 string is required.', code: 'INVALID_BODY' });
     }
+
+    const imageSize = getBase64ByteSize(body.imageBase64);
+    if (imageSize > MAX_IMAGE_BYTES) {
+      return res.status(413).json({
+        error: `Image upload exceeds maximum allowed size of 4 MB (${(imageSize / (1024 * 1024)).toFixed(1)} MB).`,
+        code: 'PAYLOAD_TOO_LARGE'
+      });
+    }
+
     const result = await scanPhotoFeature(body);
     res.json(result);
   } catch (err: any) {
     console.error('Express /api/ai/scan Error:', err);
-    res.status(500).json({ error: err.message || 'Failed to scan image' });
+    res.status(500).json({ error: err.message || 'Failed to scan image', code: 'SCAN_ERROR' });
   }
 });
 
 // 5. /api/ai/alerts: Smart alert possible reason generator
 app.post('/api/ai/alerts', requireAuthAndRateLimit, async (req, res) => {
   try {
-    const body = req.body || {};
+    const body = req.body;
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ error: 'Invalid request body.', code: 'INVALID_BODY' });
+    }
+
     const reason = await generateSmartAlertReason(body);
     res.json({ reason });
   } catch (err: any) {
     console.error('Express /api/ai/alerts Error:', err);
-    res.status(500).json({ error: err.message || 'Failed to generate alert reason' });
+    res.status(500).json({ error: err.message || 'Failed to generate alert reason', code: 'ALERT_ERROR' });
   }
 });
 
 // 6. /api/ai/tip: Daily Tip generator
-app.all(['/api/ai/tip', '/api/ai/tip/next'], async (req, res) => {
+app.all(['/api/ai/tip', '/api/ai/tip/next'], requireAuthAndRateLimit, async (req, res) => {
   try {
-    const recentTips = req.body?.recentTips || [];
+    const body = req.body || {};
+    const recentTips = Array.isArray(body.recentTips) ? body.recentTips : [];
     const tip = await generateDailyTip(recentTips);
     res.json(tip);
   } catch (err: any) {
     console.error('Express /api/ai/tip Error:', err);
-    res.status(500).json({ error: err.message || 'Failed to generate tip' });
+    res.status(500).json({ error: err.message || 'Failed to generate tip', code: 'TIP_ERROR' });
   }
 });
 
@@ -228,32 +286,7 @@ app.post('/api/ai/checklist', requireAuthAndRateLimit, async (req, res) => {
     res.json(result);
   } catch (err: any) {
     console.error('Express /api/ai/checklist Error:', err);
-    res.status(500).json({ error: err.message || 'Failed to generate service checklist' });
-  }
-});
-
-// Backwards-compatible aliases
-app.post('/api/ai-insights', requireAuthAndRateLimit, async (req, res) => {
-  try {
-    const data = req.body || {};
-    const result = await generateSmartFuelHighlights(data);
-    res.json({
-      highlights: result.highlights,
-      suggestedDefaultMl: result.suggestedDefaultMl,
-      insight: result.highlights.join('\n'),
-      status: 'ok',
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Internal server error' });
-  }
-});
-
-app.post('/api/service-checklist', requireAuthAndRateLimit, async (req, res) => {
-  try {
-    const result = await generateWeeklyServiceChecklist(req.body || {});
-    res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Internal server error' });
+    res.status(500).json({ error: err.message || 'Failed to generate service checklist', code: 'CHECKLIST_ERROR' });
   }
 });
 

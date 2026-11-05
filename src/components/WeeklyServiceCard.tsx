@@ -32,12 +32,12 @@ export function WeeklyServiceCard({ onOpenService }: WeeklyServiceCardProps) {
   return (
     <div
       onClick={onOpenService}
-      className="cursor-pointer rounded-2xl p-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs hover:border-amber-500/50 transition-all group"
+      className="cursor-pointer rounded-[24px] p-4 bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-xs hover:shadow-sm hover:border-[var(--md-sys-color-primary)]/50 transition-all group"
     >
       <div className="flex items-start justify-between">
         <div className="flex items-start gap-3">
           <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+            className={`w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 mt-0.5 ${
               status === 'done'
                 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                 : status === 'skipped'

@@ -2,7 +2,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline';
 
-export type ActiveView = 'home' | 'insights' | 'bottles' | 'service' | 'layout' | 'settings' | 'lighters' | 'backup';
+export type ActiveView = 'home' | 'insights' | 'bottles' | 'service' | 'layout' | 'settings' | 'lighters' | 'backup' | 'diagnostics';
 
 export type TimePeriod = '7d' | '30d' | '90d' | 'all';
 

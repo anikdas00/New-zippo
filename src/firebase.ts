@@ -22,17 +22,31 @@ import firebaseConfig from '../firebase-applet-config.json';
 // Initialize Firebase App
 export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-// Initialize Firestore with Offline Persistence
+// Initialize Firestore with Offline Persistence & Proxy-Safe Long Polling
 let firestoreInstance: Firestore;
 try {
-  firestoreInstance = initializeFirestore(app, {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager()
-    })
-  }, (firebaseConfig as any).firestoreDatabaseId);
+  firestoreInstance = initializeFirestore(
+    app,
+    {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager()
+      }),
+      experimentalForceLongPolling: true
+    },
+    (firebaseConfig as any).firestoreDatabaseId
+  );
 } catch {
-  // In case of hot re-evaluation or multi-tab fallback
-  firestoreInstance = getFirestore(app, (firebaseConfig as any).firestoreDatabaseId);
+  try {
+    firestoreInstance = initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true
+      },
+      (firebaseConfig as any).firestoreDatabaseId
+    );
+  } catch {
+    firestoreInstance = getFirestore(app, (firebaseConfig as any).firestoreDatabaseId);
+  }
 }
 
 export const db = firestoreInstance;
@@ -79,11 +93,15 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 // Test Connection on boot (Skill Requirement)
 export async function testConnection(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    const probePromise = getDocFromServer(doc(db, 'test', 'connection'));
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('the client is offline (probe timed out)')), 3000)
+    );
+    await Promise.race([probePromise, timeoutPromise]);
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn("Firestore client is offline, using local persistent cache.");
+      console.warn("Firestore client operating in offline/cached mode.");
     }
     return false;
   }

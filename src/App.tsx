@@ -11,6 +11,7 @@ import { WelcomeWizard } from './components/WelcomeWizard';
 import { LogRefillModal } from './components/LogRefillModal';
 import { FlameCelebration } from './components/ui/FlameCelebration';
 import { SkeletonShimmer } from './components/ui/CardMotion';
+import { M3NavigationBar } from './components/M3NavigationBar';
 import { ActiveView } from './types';
 import { Capacitor } from '@capacitor/core';
 import { initCapacitorPlatform } from './utils/capacitorInit';
@@ -39,6 +40,9 @@ const LightersView = lazy(() =>
 );
 const BackupRestoreView = lazy(() =>
   import('./components/views/BackupRestoreView').then((m) => ({ default: m.BackupRestoreView }))
+);
+const DiagnosticsView = lazy(() =>
+  import('./components/views/DiagnosticsView').then((m) => ({ default: m.DiagnosticsView }))
 );
 import { AppLockScreen } from './components/AppLockScreen';
 import { initDeepLinkListener, registerLogRefillTrigger } from './utils/deepLinks';
@@ -177,12 +181,12 @@ function MainApp() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col antialiased">
+    <div className="min-h-screen bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] flex flex-col antialiased selection:bg-[var(--md-sys-color-primary-container)] selection:text-[var(--md-sys-color-on-primary-container)]">
       {/* Fixed Sticky Header */}
       <Header activeView={activeView} onNavigate={handleNavigate} />
 
       {/* Main View Container with smooth transition */}
-      <main className="flex-1 w-full max-w-md mx-auto px-4 pt-4 pb-8">
+      <main className="flex-1 w-full max-w-md mx-auto px-4 pt-4 pb-28">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeView}
@@ -223,6 +227,7 @@ function MainApp() {
                 />
               )}
               {activeView === 'settings' && <SettingsView />}
+              {activeView === 'diagnostics' && <DiagnosticsView onBack={() => handleNavigate('home')} />}
             </Suspense>
           </motion.div>
         </AnimatePresence>
@@ -261,6 +266,9 @@ function MainApp() {
 
       {/* Android Native Biometric & Device Screen Lock Overlay */}
       <AppLockScreen />
+
+      {/* Material 3 Bottom Navigation Bar */}
+      <M3NavigationBar activeView={activeView} onNavigate={handleNavigate} />
 
       {/* PWA Home Screen Install Banner */}
       <PWAInstallBanner />

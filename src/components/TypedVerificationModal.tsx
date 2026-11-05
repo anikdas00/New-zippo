@@ -163,29 +163,29 @@ export function TypedVerificationModal({
       {/* Tap overlay to close */}
       <div className="absolute inset-0" onClick={onClose} aria-hidden="true" />
 
-      {/* Modal Dialog: Bottom sheet on phones, centered card on larger screens */}
+      {/* Modal Dialog: Material 3 Bottom sheet on phones, centered dialog on larger screens */}
       <div
         role="dialog"
         aria-modal="true"
-        className="relative z-10 w-full max-sm:fixed max-sm:bottom-0 max-sm:inset-x-0 max-sm:rounded-t-3xl max-sm:max-h-[90vh] sm:max-w-md sm:rounded-3xl sm:max-h-[85vh] bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 sm:zoom-in-95 duration-200"
+        className="relative z-10 w-full max-sm:fixed max-sm:bottom-0 max-sm:inset-x-0 max-sm:rounded-t-[28px] max-sm:max-h-[90vh] sm:max-w-md sm:rounded-[28px] sm:max-h-[85vh] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border-t sm:border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 sm:zoom-in-95 duration-200"
       >
         {/* Sticky Header */}
-        <div className="sticky top-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between">
+        <div className="sticky top-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 py-4 border-b border-[var(--md-sys-color-outline-variant)]/20 flex items-start justify-between">
           <div className="flex items-center gap-3 min-w-0 pr-2">
             <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              className={`w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 ${
                 isDelete
-                  ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/70 dark:text-rose-400'
-                  : 'bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400'
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                  : 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
               }`}
             >
               {isDelete ? <AlertTriangle className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
-              <h3 className="font-extrabold text-slate-900 dark:text-slate-100 text-base leading-tight">
+              <h3 className="font-bold text-[var(--md-sys-color-on-surface)] text-base leading-tight">
                 {modalTitle}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate leading-snug">
+              <p className="text-xs text-[var(--md-sys-color-on-surface-variant)] mt-0.5 truncate leading-snug">
                 {summaryLine}
               </p>
             </div>
@@ -194,7 +194,7 @@ export function TypedVerificationModal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-full text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -287,11 +287,12 @@ export function TypedVerificationModal({
         </div>
 
         {/* Sticky Keyboard-Safe Footer */}
-        <div className="sticky bottom-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-3">
+        {/* Sticky Footer */}
+        <div className="sticky bottom-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 py-3.5 border-t border-[var(--md-sys-color-outline-variant)]/20 flex items-center gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-3 px-4 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="flex-1 py-2.5 px-5 text-xs font-semibold rounded-full border border-[var(--md-sys-color-outline)] text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)] active:scale-95 transition-all cursor-pointer"
           >
             Cancel
           </button>
@@ -300,12 +301,12 @@ export function TypedVerificationModal({
             type="button"
             disabled={!canConfirm}
             onClick={() => handleSubmit()}
-            className={`flex-1 py-3 px-4 text-xs font-extrabold rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 py-2.5 px-5 text-xs font-bold rounded-full transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer ${
               !canConfirm
-                ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed shadow-none'
+                ? 'bg-[var(--md-sys-color-surface-container-highest)] text-[var(--md-sys-color-on-surface-variant)]/40 cursor-not-allowed shadow-none'
                 : isDelete
                 ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-600/30 active:scale-98'
-                : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white shadow-orange-500/30 active:scale-98'
+                : 'bg-[var(--md-sys-color-primary)] hover:brightness-105 active:scale-98 text-[var(--md-sys-color-on-primary)] shadow-sm'
             }`}
           >
             {submitting || isLoading ? (

@@ -141,35 +141,35 @@ export function RefillHistory() {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-xs overflow-hidden transition-all">
+    <div className="rounded-[24px] border border-[var(--md-sys-color-outline-variant)]/30 bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] shadow-xs overflow-hidden transition-all">
       {/* Primary Slim Bar Header (at least 44px high) */}
       <button
         type="button"
         onClick={() => setIsSectionOpen((prev) => !prev)}
         aria-expanded={isSectionOpen}
-        className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+        className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between text-left hover:bg-[var(--md-sys-color-surface-container-high)]/60 transition-colors focus:outline-none cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] flex items-center justify-center shrink-0">
             <History className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-slate-900 dark:text-white">
+              <span className="text-sm font-bold text-[var(--md-sys-color-on-surface)]">
                 Refill History
               </span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)]">
                 {refills.length} refills
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+            <p className="text-xs text-[var(--md-sys-color-on-surface-variant)] truncate mt-0.5">
               {lastRefillPreview}
             </p>
           </div>
         </div>
 
         <ChevronDown
-          className={`w-5 h-5 text-slate-400 shrink-0 transition-transform duration-300 ${
+          className={`w-5 h-5 text-[var(--md-sys-color-on-surface-variant)] shrink-0 transition-transform duration-300 ${
             isSectionOpen ? 'rotate-180' : ''
           }`}
         />

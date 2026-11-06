@@ -72,28 +72,40 @@ jobs:
             exit 1
           fi
 
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "::error::Secret GOOGLE_SERVICES_JSON_BASE64 is missing! Please configure it in GitHub Repository Secrets."
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
+          elif [ -f "android/app/google-services.json" ]; then
+            echo "Using committed android/app/google-services.json from repository."
+          else
+            echo "::error::Neither GOOGLE_SERVICES_JSON_BASE64 secret nor android/app/google-services.json found!"
             exit 1
           fi
 
           echo "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/zippo-release.keystore"
-          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
 
-      # Step 8: Validate google-services.json with jq
+      # Step 8: Validate google-services.json
       - name: Validate google-services.json
         run: |
-          PKG_NAME=$(jq -r '.client[0].client_info.android_client_info.package_name' android/app/google-services.json)
-          if [ "$PKG_NAME" != "com.zipporefilltracker.app" ]; then
-            echo "::error::google-services.json package_name is '$PKG_NAME', expected 'com.zipporefilltracker.app'!"
-            exit 1
-          fi
-
-          WEB_CLIENT_COUNT=$(jq '[.client[0].oauth_client[]? | select(.client_type == 3)] | length' android/app/google-services.json)
-          if [ -z "$WEB_CLIENT_COUNT" ] || [ "$WEB_CLIENT_COUNT" -eq 0 ]; then
-            echo "::error::Enable Google sign-in in Firebase, add the SHA-1, then download google-services.json again."
-            exit 1
-          fi
+          node -e '
+            const fs = require("fs");
+            if (!fs.existsSync("android/app/google-services.json")) {
+              console.error("google-services.json file not found!");
+              process.exit(1);
+            }
+            const g = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
+            const pkg = g.client?.[0]?.client_info?.android_client_info?.package_name;
+            if (pkg !== "com.zipporefilltracker.app") {
+              console.error("google-services.json package_name is \"" + pkg + "\", expected \"com.zipporefilltracker.app\"!");
+              process.exit(1);
+            }
+            const oauths = g.client?.[0]?.oauth_client || [];
+            const webClients = oauths.filter(c => c.client_type === 3);
+            if (!webClients.length) {
+              console.error("Enable Google sign-in in Firebase, add the SHA-1, then download google-services.json again.");
+              process.exit(1);
+            }
+            console.log("google-services.json validated: package_name matches com.zipporefilltracker.app and oauth_client (client_type 3) present.");
+          '
 
           echo "google-services.json validated: package_name matches com.zipporefilltracker.app and oauth_client (client_type 3) present."
 

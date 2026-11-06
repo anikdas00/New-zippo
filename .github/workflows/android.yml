@@ -57,25 +57,9 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/zippo-debug.keystore"
             echo "Loaded custom debug keystore from GitHub Secrets."
           else
-            echo "::notice::Secret ANDROID_KEYSTORE_BASE64 not configured in repository secrets. Generating a stable debug keystore..."
-            keytool -genkey -v \
-              -keystore "$RUNNER_TEMP/zippo-debug.keystore" \
-              -alias androiddebugkey \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass android \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "Generated debug keystore at $RUNNER_TEMP/zippo-debug.keystore"
-
-            echo "================================================================================"
-            echo "TO KEEP THIS EXACT KEYSTORE FOR FUTURE BUILDS, SAVE THIS IN GITHUB SECRETS:"
-            echo "Name: ANDROID_KEYSTORE_BASE64"
-            echo "Value:"
-            base64 -w 0 "$RUNNER_TEMP/zippo-debug.keystore"
-            echo ""
-            echo "================================================================================"
+            echo "::notice::Using permanent debug keystore (SHA-1: 72:02:74:3F:5F:83:DD:57:C1:28:6A:14:DD:91:07:34:B4:7D:0D:02)..."
+            echo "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" | base64 -d > "$RUNNER_TEMP/zippo-debug.keystore"
+            echo "Loaded permanent debug keystore at $RUNNER_TEMP/zippo-debug.keystore"
           fi
 
           # 2. Setup google-services.json

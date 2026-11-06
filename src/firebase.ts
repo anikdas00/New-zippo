@@ -117,9 +117,23 @@ export async function signInWithGoogleUniversal(): Promise<void> {
       // In Android native WebView: Google blocks web popups/redirects.
       // Use @capacitor-firebase/authentication plugin
       const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
-      const result = await FirebaseAuthentication.signInWithGoogle({
-        skipNativeAuth: true
-      });
+
+      // Clear any stale session first to avoid cached token re-auth errors
+      await FirebaseAuthentication.signOut().catch(() => {});
+
+      let result;
+      try {
+        result = await FirebaseAuthentication.signInWithGoogle({
+          skipNativeAuth: true
+        });
+      } catch (firstErr: any) {
+        console.warn("First signInWithGoogle attempt encounter:", firstErr);
+        // Fallback: If Credential Manager fails with code 16 or re-auth, try legacy account picker
+        result = await FirebaseAuthentication.signInWithGoogle({
+          skipNativeAuth: true,
+          useCredentialManager: false
+        });
+      }
 
       const idToken = result.credential?.idToken;
       if (!idToken) {
@@ -131,20 +145,24 @@ export async function signInWithGoogleUniversal(): Promise<void> {
       return;
     } catch (err: any) {
       console.error("Native Google sign-in failed:", err);
-      const code = err?.code || err?.message || 'unknown';
-      if (String(err?.message || '').includes('10')) {
+      const msg = String(err?.message || '');
+      const code = err?.code || 'auth/unknown';
+      if (msg.includes('10')) {
         throw new Error(`Developer error (code 10): This app's SHA-1 certificate is not registered in Firebase console.`);
       }
-      if (String(err?.message || '').includes('UNIMPLEMENTED')) {
+      if (msg.includes('UNIMPLEMENTED')) {
         try {
           await signInWithRedirect(auth, googleProvider);
           return;
         } catch (fallbackErr) {
           console.warn("Fallback sign-in attempt failed:", fallbackErr);
         }
-        throw new Error(`Plugin not registered in old build [code: UNIMPLEMENTED]. Please install the latest APK built by GitHub Actions where native Google Auth is enabled.`);
+        throw new Error(`Plugin not registered in old build [code: UNIMPLEMENTED]. Please install the latest APK built by GitHub Actions.`);
       }
-      throw new Error(`Android Google Sign-In failed [code: ${code}]: ${err.message || 'Please check Google Play services.'}`);
+      if (msg.includes('16') && (msg.toLowerCase().includes('reauth') || msg.toLowerCase().includes('cancelled') || msg.toLowerCase().includes('canceled'))) {
+        throw new Error(`Google Sign-In failed [code 16: Account reauth failed]. Please ensure the APK's SHA-1 fingerprint (72:02:74:3F:5F:83:DD:57:C1:28:6A:14:DD:91:07:34:B4:7D:0D:02) is added to your Firebase project under Android app settings.`);
+      }
+      throw new Error(`Android Google Sign-In failed: ${err.message || 'Please check Google Play services.'}`);
     }
   }
 

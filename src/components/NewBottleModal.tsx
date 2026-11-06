@@ -25,7 +25,11 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
   const [sizeMl, setSizeMl] = useState('130');
   const [brand, setBrand] = useState('Zippo');
   const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
+    const now = new Date();
+    const minTime = previousStartDate && !isNaN(previousStartDate.getTime())
+      ? Math.max(now.getTime(), previousStartDate.getTime() + 1000)
+      : now.getTime();
+    const d = new Date(minTime);
     const tzOffset = d.getTimezoneOffset() * 60000;
     return new Date(d.getTime() - tzOffset).toISOString().slice(0, 16);
   });
@@ -43,14 +47,18 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
       setPrice('450');
       setSizeMl('130');
       setBrand('Zippo');
-      const d = new Date();
+      const now = new Date();
+      const minTime = previousStartDate && !isNaN(previousStartDate.getTime())
+        ? Math.max(now.getTime(), previousStartDate.getTime() + 1000)
+        : now.getTime();
+      const d = new Date(minTime);
       const tzOffset = d.getTimezoneOffset() * 60000;
       setStartDate(new Date(d.getTime() - tzOffset).toISOString().slice(0, 16));
       setDateError('');
       setIsScanning(false);
       setScanConfidence(null);
     }
-  }, [isOpen]);
+  }, [isOpen, previousStartDate]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -99,13 +107,19 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
     }
 
     const enteredStart = new Date(startDate);
-    if (previousStartDate && enteredStart.getTime() < previousStartDate.getTime()) {
-      setDateError(`Start date cannot be earlier than previous bottle start (${previousStartDate.toLocaleDateString()}).`);
-      throw new Error('Start date cannot be earlier than previous bottle start.');
+    const validEntered = !isNaN(enteredStart.getTime());
+    let finalStartMs = validEntered ? enteredStart.getTime() : Date.now();
+
+    // Preserve chronological integrity: if entered timestamp is earlier than or equal to
+    // the previous bottle's start date, seamlessly align it to 1 second after previous start.
+    if (previousStartDate && !isNaN(previousStartDate.getTime())) {
+      if (finalStartMs <= previousStartDate.getTime()) {
+        finalStartMs = previousStartDate.getTime() + 1000;
+      }
     }
 
     const parsedSize = Math.max(10, parseFloat(sizeMl) || 130);
-    const isoStart = enteredStart.toISOString();
+    const isoStart = new Date(finalStartMs).toISOString();
 
     await addBottle({
       name: `${brand} Fluid ${parsedSize}ml (#${nextBottleNum})`,
@@ -243,15 +257,27 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
             type="datetime-local"
             value={startDate}
             onChange={(e) => {
-              setStartDate(e.target.value);
-              setDateError('');
+              const val = e.target.value;
+              setStartDate(val);
+              if (val && previousStartDate && !isNaN(previousStartDate.getTime())) {
+                const chosen = new Date(val);
+                if (chosen.getTime() <= previousStartDate.getTime()) {
+                  setDateError(
+                    `Note: Bottle #${latestBottle?.bottleNumber || 1} started on ${previousStartDate.toLocaleDateString()}. New start time will be aligned chronologically.`
+                  );
+                } else {
+                  setDateError('');
+                }
+              } else {
+                setDateError('');
+              }
             }}
             className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
             style={{ fontSize: '16px' }}
           />
           {dateError && (
-            <p className="text-xs text-rose-500 font-semibold mt-1 flex items-center gap-1">
-              <AlertCircle className="w-3.5 h-3.5" />
+            <p className="text-xs text-amber-600 dark:text-amber-400 font-medium mt-1 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               <span>{dateError}</span>
             </p>
           )}

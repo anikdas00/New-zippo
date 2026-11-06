@@ -655,10 +655,17 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     // Previous active bottle ends at that moment
     const prevActive = rawBottles.find((b) => !b.endDate && !b.isArchived);
+    let safeEndDate = bottleData.startDate || now;
     if (prevActive) {
       try {
+        const prevStartMs = prevActive.startDate ? new Date(prevActive.startDate).getTime() : 0;
+        const proposedEndMs = new Date(safeEndDate).getTime();
+        if (isNaN(proposedEndMs) || proposedEndMs < prevStartMs) {
+          safeEndDate = prevActive.startDate || now;
+        }
+
         await updateDoc(doc(db, 'users', user.uid, 'bottles', prevActive.id), {
-          endDate: bottleData.startDate || now,
+          endDate: safeEndDate,
           updatedAt: now
         });
       } catch (e) {
@@ -688,7 +695,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       updatedAt: now
     };
 
-    setRawBottles((prev) => [newBottle, ...prev]);
+    setRawBottles((prev) => [
+      newBottle,
+      ...prev.map((b) => (b.id === prevActive?.id ? { ...b, endDate: safeEndDate, updatedAt: now } : b))
+    ]);
 
     try {
       setSyncStatus('syncing');

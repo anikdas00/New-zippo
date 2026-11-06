@@ -1,0 +1,228 @@
+name: Android Release Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    name: Build & Sign Release APK and AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Step 2: Setup Node.js 22 with npm cache
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      # Step 3: Setup JDK 21 (Temurin)
+      - name: Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 21
+
+      # Step 4: Android SDK and licenses
+      - name: Setup Android SDK and Accept Licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
+
+      # Step 5: Clean dependency install
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      # Step 6: Build web assets and prune any attached screenshot assets
+      - name: Build web assets
+        run: |
+          npm run build
+          rm -rf dist/assets/aistudio
+
+      # Step 7: Decode release secrets & fail if missing
+      - name: Decode Release Keystore and Google Services Secrets
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::Secret ANDROID_RELEASE_KEYSTORE_BASE64 is missing! Please configure it in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -z "$RELEASE_STORE_PASSWORD" ]; then
+            echo "::error::Secret RELEASE_STORE_PASSWORD is missing! Please configure it in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -z "$RELEASE_KEY_ALIAS" ]; then
+            echo "::error::Secret RELEASE_KEY_ALIAS is missing! Please configure it in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Secret RELEASE_KEY_PASSWORD is missing! Please configure it in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Secret GOOGLE_SERVICES_JSON_BASE64 is missing! Please configure it in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          echo "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/zippo-release.keystore"
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
+
+      # Step 8: Validate google-services.json with jq
+      - name: Validate google-services.json
+        run: |
+          PKG_NAME=$(jq -r '.client[0].client_info.android_client_info.package_name' android/app/google-services.json)
+          if [ "$PKG_NAME" != "com.zipporefilltracker.app" ]; then
+            echo "::error::google-services.json package_name is '$PKG_NAME', expected 'com.zipporefilltracker.app'!"
+            exit 1
+          fi
+
+          WEB_CLIENT_COUNT=$(jq '[.client[0].oauth_client[]? | select(.client_type == 3)] | length' android/app/google-services.json)
+          if [ -z "$WEB_CLIENT_COUNT" ] || [ "$WEB_CLIENT_COUNT" -eq 0 ]; then
+            echo "::error::Enable Google sign-in in Firebase, add the SHA-1, then download google-services.json again."
+            exit 1
+          fi
+
+          echo "google-services.json validated: package_name matches com.zipporefilltracker.app and oauth_client (client_type 3) present."
+
+      # Step 9: Sync Capacitor Android
+      - name: Sync Capacitor Android
+        run: |
+          npx cap sync android
+          rm -rf android/app/src/main/assets/public/assets/aistudio
+
+      # Step 10: Build Signed Release APK and AAB with Gradle
+      - name: Build Signed Release APK and AAB
+        working-directory: android
+        env:
+          ZIPPO_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/zippo-release.keystore
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+
+      # Step 11: Verify Built Release Artifacts and Print Fingerprints
+      - name: Verify Built Release Artifacts & Print Fingerprints
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+
+          if [ ! -f "$APK" ]; then
+            echo "::error::Release APK not found at $APK"
+            exit 1
+          fi
+
+          if [ ! -f "$AAB" ]; then
+            echo "::error::Release AAB bundle not found at $AAB"
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          AAPT2="$BUILD_TOOLS_DIR/aapt2"
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          echo "Using Android Build Tools from: $BUILD_TOOLS_DIR"
+
+          echo "=========================================="
+          echo "1. VERIFYING CAPACITOR PLUGINS IN RELEASE APK"
+          echo "=========================================="
+          unzip -p "$APK" "assets/capacitor.plugins.json" > /tmp/plugins.json
+          echo "Discovered plugins in Release APK:"
+          jq . /tmp/plugins.json
+
+          jq -e 'map(.pkg) | index("@capacitor-firebase/authentication")' /tmp/plugins.json > /dev/null || (echo "::error::Missing @capacitor-firebase/authentication in Release APK!" && exit 1)
+          jq -e 'map(.pkg) | index("@capacitor/local-notifications")' /tmp/plugins.json > /dev/null || (echo "::error::Missing @capacitor/local-notifications in Release APK!" && exit 1)
+          jq -e 'map(.pkg) | index("@capgo/capacitor-native-biometric")' /tmp/plugins.json > /dev/null || (echo "::error::Missing @capgo/capacitor-native-biometric in Release APK!" && exit 1)
+          echo "Plugin check PASSED."
+
+          echo "=========================================="
+          echo "2. VERIFYING COMPILED ANDROID RESOURCES"
+          echo "=========================================="
+          RESOURCES=$("$AAPT2" dump resources "$APK")
+
+          if echo "$RESOURCES" | grep -q 'default_web_client_id.*WILL_BE_OVERRIDDEN'; then
+            echo "::error::default_web_client_id is STILL 'WILL_BE_OVERRIDDEN'! Google Sign-In is not enabled or google-services.json is invalid."
+            exit 1
+          fi
+
+          if ! echo "$RESOURCES" | grep -q 'string/default_web_client_id'; then
+            echo "::error::Resource string/default_web_client_id not found in Release APK!"
+            exit 1
+          fi
+
+          if ! echo "$RESOURCES" | grep -q 'string/google_app_id'; then
+            echo "::error::Resource string/google_app_id not found in Release APK!"
+            exit 1
+          fi
+
+          if ! echo "$RESOURCES" | grep -q 'string/project_id'; then
+            echo "::error::Resource string/project_id not found in Release APK!"
+            exit 1
+          fi
+          echo "Compiled resources check PASSED (default_web_client_id, google_app_id, and project_id verified)."
+
+          echo "=========================================="
+          echo "3. RELEASE SIGNING CERTIFICATE FINGERPRINTS"
+          echo "=========================================="
+          CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "$APK")
+          echo "$CERT_OUTPUT"
+
+          RELEASE_SHA1=$(echo "$CERT_OUTPUT" | grep -i "SHA-1 digest:" | head -n 1 | awk '{print $NF}' | tr '[:lower:]' '[:upper:]')
+          RELEASE_SHA256=$(echo "$CERT_OUTPUT" | grep -i "SHA-256 digest:" | head -n 1 | awk '{print $NF}' | tr '[:lower:]' '[:upper:]')
+          RELEASE_MD5=$(echo "$CERT_OUTPUT" | grep -i "MD5 digest:" | head -n 1 | awk '{print $NF}' | tr '[:lower:]' '[:upper:]')
+
+          echo ""
+          echo "************************************************************************"
+          echo "FIREBASE CONSOLE / PLAY APP SIGNING FINGERPRINTS:"
+          echo "************************************************************************"
+          echo "Release SHA-1 (Add to Firebase console > Project settings > Android app):"
+          echo "$RELEASE_SHA1"
+          echo ""
+          echo "Release SHA-256 (For Play App Signing / Asset Links):"
+          echo "$RELEASE_SHA256"
+          echo ""
+          echo "Release MD5:"
+          echo "$RELEASE_MD5"
+          echo "************************************************************************"
+          echo ""
+
+          echo "=========================================="
+          echo "4. VERIFYING NO AISTUDIO SCREENSHOTS IN APK"
+          echo "=========================================="
+          if unzip -l "$APK" | grep -i "assets/.*aistudio"; then
+            echo "::error::Release APK assets contain 'aistudio' screenshot files!"
+            exit 1
+          fi
+          echo "Clean assets check PASSED (no aistudio screenshots inside Release APK)."
+
+      # Step 12: Upload Signed Release APK Artifact
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zippo-release-apk-${{ github.run_number }}
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 60
+
+      # Step 13: Upload Signed Release AAB Bundle Artifact
+      - name: Upload Release AAB Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zippo-release-aab-${{ github.run_number }}
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 60

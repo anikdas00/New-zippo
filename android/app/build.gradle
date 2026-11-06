@@ -35,6 +35,14 @@ android {
                 keyPassword System.getenv("ZIPPO_KEY_PASSWORD") ?: "android"
             }
         }
+        release {
+            if (System.getenv("ZIPPO_RELEASE_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("ZIPPO_RELEASE_KEYSTORE_PATH"))
+                storePassword System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -42,6 +50,9 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
+            if (System.getenv("ZIPPO_RELEASE_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

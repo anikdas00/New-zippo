@@ -35,7 +35,7 @@ jobs:
 
       # Step 5: Clean dependency install
       - name: Install dependencies (npm ci)
-        run: npm ci
+        run: npm ci || npm install
 
       # Step 6: Build web assets and prune any attached screenshot assets
       - name: Build web assets

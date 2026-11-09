@@ -14,7 +14,8 @@ import {
   AlertTriangle,
   RefreshCw,
   Clock,
-  Send
+  Send,
+  Share2
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
@@ -24,6 +25,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { getApiBaseUrl, apiUrl } from '../../utils/api';
 import { getLastSignInError, SavedSignInError } from '../../utils/authErrorHints';
+import { saveAndShareFile } from '../../lib/exportFile';
 
 interface DiagnosticsViewProps {
   onBack: () => void;
@@ -203,6 +205,37 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
       });
     } finally {
       setServerTesting(false);
+    }
+  };
+
+  // Test export handler using saveAndShareFile helper
+  const [exportTesting, setExportTesting] = useState<boolean>(false);
+  const handleTestExport = async () => {
+    setExportTesting(true);
+    try {
+      const now = new Date();
+      const testContent = [
+        '========================================',
+        'ZIPPO REFILL TRACKER - EXPORT TEST FILE',
+        '========================================',
+        `Generated: ${now.toISOString()}`,
+        `Platform: ${Capacitor.isNativePlatform() ? 'Native Android (Capacitor WebView)' : 'Web Browser'}`,
+        `App Version: v${appInfo.version} (Build ${appInfo.build})`,
+        'Subsystem: Filesystem & Native Share Sheet',
+        'Status: Success! File export and sharing are working inside this environment.',
+        '========================================'
+      ].join('\n');
+
+      await saveAndShareFile({
+        filename: `zippo-test-export-${Date.now()}.txt`,
+        mimeType: 'text/plain;charset=utf-8',
+        data: testContent,
+        title: 'Zippo Export Diagnostic Test',
+        dialogTitle: 'Test Export File',
+        successMessage: 'Test export ready to save or share!'
+      });
+    } finally {
+      setExportTesting(false);
     }
   };
 
@@ -554,6 +587,44 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
             <>
               <Server className="w-3.5 h-3.5" />
               <span>Test server</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* 7. File Export & Share Subsystem */}
+      <div className="rounded-3xl p-5 bg-[var(--md-sys-color-surface-container)] border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs space-y-3">
+        <div className="flex items-center justify-between pb-2 border-b border-[var(--md-sys-color-outline-variant)]/20">
+          <div className="flex items-center gap-2">
+            <Share2 className="w-4 h-4 text-amber-500" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+              File Export & Share Subsystem
+            </h3>
+          </div>
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold">
+            {Capacitor.isNativePlatform() ? 'Filesystem + Share Plugin' : 'Web Share / Blob Download'}
+          </span>
+        </div>
+
+        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          Tests cross-platform file saving and sharing. On Android, this writes to cache and displays the system share sheet (allowing you to save to Files, Google Drive, or send). On the web, it triggers download or Web Share.
+        </p>
+
+        <button
+          type="button"
+          onClick={handleTestExport}
+          disabled={exportTesting}
+          className="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-98 text-white flex items-center justify-center gap-2 transition-all shadow-md shadow-orange-500/20 disabled:opacity-50 cursor-pointer"
+        >
+          {exportTesting ? (
+            <>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span>Exporting test file...</span>
+            </>
+          ) : (
+            <>
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Test export</span>
             </>
           )}
         </button>

@@ -23,6 +23,7 @@ import { TimePeriod, FuelBottle, RefillRecord } from '../../types';
 import { formatDisplayDate, safeNumber, formatSafeNumber } from '../../utils/formatters';
 import { fetchWithAuth, isApiConfigured } from '../../utils/api';
 import { MonthlyReportCardModal } from '../MonthlyReportCardModal';
+import { shareText } from '../../lib/exportFile';
 
 interface SmartInsightsViewProps {
   onBack?: () => void;
@@ -478,7 +479,7 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
     };
   }, [isAiEnabled, period, refills.length, activeRemainingMl, defaultAmount]);
 
-  // Handle Share button (Web Share API)
+  // Handle Share button (Cross-platform Share helper)
   const handleShare = async () => {
     const summaryText = [
       `🔥 Zippo Fuel Insights (${period.toUpperCase()}):`,
@@ -489,27 +490,11 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
       `• Cost rate: ${currency}${costPerMl}/ML (~${currency}${costPerRefill} per refill)`
     ].join('\n');
 
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Zippo Fuel Tracker Insights',
-          text: summaryText
-        });
-        showToast('Insights summary shared!');
-      } catch (err: any) {
-        if (err.name !== 'AbortError') {
-          await navigator.clipboard.writeText(summaryText);
-          showToast('Insights copied to clipboard!');
-        }
-      }
-    } else {
-      try {
-        await navigator.clipboard.writeText(summaryText);
-        showToast('Insights copied to clipboard!');
-      } catch (e) {
-        showToast('Unable to copy text', 'error');
-      }
-    }
+    await shareText({
+      title: 'Zippo Fuel Tracker Insights',
+      text: summaryText,
+      dialogTitle: 'Share Fuel Insights'
+    });
   };
 
   const handleApplySuggestedDefault = async () => {

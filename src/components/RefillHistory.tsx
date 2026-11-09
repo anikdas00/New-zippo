@@ -21,6 +21,7 @@ import {
   formatMonthYear,
   safeNumber
 } from '../utils/formatters';
+import { saveAndShareFile } from '../lib/exportFile';
 
 export function RefillHistory() {
   const { refills, editRefill, deleteRefill } = useData();
@@ -91,8 +92,8 @@ export function RefillHistory() {
     lastRefillPreview = `Last: ${lastRefill.amountMl} ML · ${timeAgoStr}`;
   }
 
-  // CSV Export handler
-  const handleExportCSV = () => {
+  // CSV Export handler using cross-platform save & share helper
+  const handleExportCSV = async () => {
     if (!refills.length) return;
     const headers = ['Refill #', 'Date', 'Time (12h)', 'Amount (ML)', 'Bottle Name', 'Notes', 'ISO Timestamp'];
     const rows = refills.map((r, index) => {
@@ -109,14 +110,16 @@ export function RefillHistory() {
       ].join(',');
     });
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `zippo_refills_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const csvContent = [headers.join(','), ...rows].join('\n');
+    const dateTag = new Date().toISOString().split('T')[0];
+    await saveAndShareFile({
+      filename: `zippo_refills_${dateTag}.csv`,
+      mimeType: 'text/csv;charset=utf-8;',
+      data: csvContent,
+      title: 'Zippo Refills History',
+      dialogTitle: 'Export Refills CSV',
+      successMessage: 'Refills CSV exported successfully!'
+    });
   };
 
   // Open Edit Modal

@@ -16,6 +16,7 @@ import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { TypedVerificationModal } from '../TypedVerificationModal';
 import { formatDisplayDate, formatDisplayTime } from '../../utils/formatters';
+import { saveAndShareFile } from '../../lib/exportFile';
 
 interface BackupPreview {
   refills: number;
@@ -43,28 +44,26 @@ export function BackupRestoreView() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
 
-  // 1. Export JSON
-  const handleExportJson = () => {
+  // 1. Export JSON using cross-platform save & share helper
+  const handleExportJson = async () => {
     try {
       const jsonStr = exportBackupJson();
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
       const dateTag = new Date().toISOString().split('T')[0];
-      a.href = url;
-      a.download = `zippo-tracker-backup-${dateTag}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Backup JSON downloaded successfully!', 'success');
+      await saveAndShareFile({
+        filename: `zippo-tracker-backup-${dateTag}.json`,
+        mimeType: 'application/json',
+        data: jsonStr,
+        title: 'Zippo Tracker Backup',
+        dialogTitle: 'Export Backup JSON',
+        successMessage: 'Backup JSON ready to save or share!'
+      });
     } catch (err: any) {
       showToast(`Export failed: ${err.message}`, 'error');
     }
   };
 
-  // 2. Export Refills CSV
-  const handleExportCsv = () => {
+  // 2. Export Refills CSV using cross-platform save & share helper
+  const handleExportCsv = async () => {
     if (refills.length === 0) {
       showToast('No refills to export.', 'info');
       return;
@@ -85,17 +84,15 @@ export function BackupRestoreView() {
     });
 
     const csvContent = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
     const dateTag = new Date().toISOString().split('T')[0];
-    a.href = url;
-    a.download = `zippo-refills-${dateTag}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('Refills CSV exported successfully!', 'success');
+    await saveAndShareFile({
+      filename: `zippo-refills-${dateTag}.csv`,
+      mimeType: 'text/csv;charset=utf-8;',
+      data: csvContent,
+      title: 'Zippo Refills Export',
+      dialogTitle: 'Export Refills CSV',
+      successMessage: 'Refills CSV ready to save or share!'
+    });
   };
 
   // 3. Handle File Selection for Import

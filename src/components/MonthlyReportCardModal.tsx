@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Share2, Download, Calendar, Flame, Sparkles, Check } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
+import { saveAndShareFile } from '../lib/exportFile';
 
 interface MonthlyReportCardModalProps {
   isOpen: boolean;
@@ -271,38 +272,26 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
 
   const handleShare = async () => {
     if (!imageBlob) return;
-    const file = new File([imageBlob], `zippo-report-${selectedMonth}.png`, {
-      type: 'image/png'
+    await saveAndShareFile({
+      filename: `zippo-report-${selectedMonth}.png`,
+      mimeType: 'image/png',
+      data: imageBlob,
+      title: `Zippo Fuel Report - ${monthStats.monthName}`,
+      dialogTitle: 'Share Monthly Report Card',
+      successMessage: 'Report card shared!'
     });
-
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({
-          title: `Zippo Fuel Report - ${monthStats.monthName}`,
-          text: `My Zippo fuel report for ${monthStats.monthName}: ${monthStats.totalMl} ML refilled across ${monthStats.refillCount} refills!`,
-          files: [file]
-        });
-        showToast('Shared report card!', 'success');
-        return;
-      } catch (err: any) {
-        if (err.name !== 'AbortError') {
-          handleDownload();
-        }
-      }
-    } else {
-      handleDownload();
-    }
   };
 
-  const handleDownload = () => {
-    if (!imageUrl) return;
-    const a = document.createElement('a');
-    a.href = imageUrl;
-    a.download = `zippo-report-${selectedMonth}.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    showToast('Report card downloaded!', 'success');
+  const handleDownload = async () => {
+    if (!imageBlob) return;
+    await saveAndShareFile({
+      filename: `zippo-report-${selectedMonth}.png`,
+      mimeType: 'image/png',
+      data: imageBlob,
+      title: `Zippo Fuel Report - ${monthStats.monthName}`,
+      dialogTitle: 'Save Report Card',
+      successMessage: 'Report card saved!'
+    });
   };
 
   return (

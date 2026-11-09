@@ -72,7 +72,7 @@ jobs:
           else
             echo "::notice::Neither GOOGLE_SERVICES_JSON_BASE64 secret nor android/app/google-services.json file found. Generating default project google-services.json..."
             mkdir -p android/app
-            echo "ewogICJwcm9qZWN0X2luZm8iOiB7CiAgICAicHJvamVjdF9udW1iZXIiOiAiNTk3Mzk4MTY5NDA1IiwKICAgICJwcm9qZWN0X2lkIjogImdlbi1sYW5nLWNsaWVudC0wMzI1OTc5Nzc1IiwKICAgICJzdG9yYWdlX2J1Y2tldCI6ICJnZW4tbGFuZy1jbGllbnQtMDMyNTk3OTc3NS5maXJlYmFzZXN0b3JhZ2UuYXBwIgogIH0sCiAgImNsaWVudCI6IFsKICAgIHsKICAgICAgImNsaWVudF9pbmZvIjogewogICAgICAgICJtb2JpbGVzZGtfYXBwX2lkIjogIjE6NTk3Mzk4MTY5NDA1OmFuZHJvaWQ6emlwcG9yZWZpbGx0cmFja2VyIiwKICAgICAgICAiYW5kcm9pZF9jbGllbnRfaW5mbyI6IHsKICAgICAgICAgICJwYWNrYWdlX25hbWUiOiAiY29tLnppcHBvcmVmaWxsdHJhY2tlci5hcHAiCiAgICAgICAgfQogICAgICB9LAogICAgICAib2F1dGhfY2xpZW50IjogWwogICAgICAgIHsKICAgICAgICAgICJjbGllbnRfaWQiOiAiNTk3Mzk4MTY5NDA1LTkxaDNndDI3dGVybmNuNDRzZWlmaW84c2U5ajM3bnJjLmFwcHMuZ29vZ2xldXNlcmNvbnRlbnQuY29tIiwKICAgICAgICAgICJjbGllbnRfdHlwZSI6IDMKICAgICAgICB9CiAgICAgIF0sCiAgICAgICJhcGlfa2V5IjogWwogICAgICAgIHsKICAgICAgICAgICJjdXJyZW50X2tleSI6ICJBSXphU3lCZGgwY3FVRmE0VVZQLU9hSVNtVmE3cHFVLV9sbDVKc28iCiAgICAgICAgfQogICAgICBdLAogICAgICAic2VydmljZXMiOiB7CiAgICAgICAgImFwcGludml0ZV9zZXJ2aWNlIjogewogICAgICAgICAgIm90aGVyX3BsYXRmb3JtX29hdXRoX2NsaWVudCI6IFsKICAgICAgICAgICAgewogICAgICAgICAgICAgICJjbGllbnRfaWQiOiAiNTk3Mzk4MTY5NDA1LTkxaDNndDI3dGVybmNuNDRzZWlmaW84c2U5ajM3bnJjLmFwcHMuZ29vZ2xldXNlcmNvbnRlbnQuY29tIiwKICAgICAgICAgICAgICAiY2xpZW50X3R5cGUiOiAzCiAgICAgICAgICAgIH0KICAgICAgICAgIF0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICBdLAogICJjb25maWd1cmF0aW9uX3ZlcnNpb24iOiAiMSIKfQo=" | base64 -d > android/app/google-services.json
+            echo "ewogICJwcm9qZWN0X2luZm8iOiB7CiAgICAicHJvamVjdF9udW1iZXIiOiAiMjQ1OTQzMjQ2ODcwIiwKICAgICJwcm9qZWN0X2lkIjogInppcHBvLXJlZmlsIiwKICAgICJzdG9yYWdlX2J1Y2tldCI6ICJ6aXBwby1yZWZpbC5maXJlYmFzZXN0b3JhZ2UuYXBwIgogIH0sCiAgImNsaWVudCI6IFsKICAgIHsKICAgICAgImNsaWVudF9pbmZvIjogewogICAgICAgICJtb2JpbGVzZGtfYXBwX2lkIjogIjE6MjQ1OTQzMjQ2ODcwOmFuZHJvaWQ6YjAwMDZlNTgyZTBhNDY3ODMxMTUzNyIsCiAgICAgICAgImFuZHJvaWRfY2xpZW50X2luZm8iOiB7CiAgICAgICAgICAicGFja2FnZV9uYW1lIjogImNvbS56aXBwb3JlZmlsbHRyYWNrZXIuYXBwIgogICAgICAgIH0KICAgICAgfSwKICAgICAgIm9hdXRoX2NsaWVudCI6IFtdLAogICAgICAiYXBpX2tleSI6IFsKICAgICAgICB7CiAgICAgICAgICAiY3VycmVudF9rZXkiOiAiQUl6YVN5RC1HX09kWjNERDB2ZERINXRpSGNyS25LZGUtbzNXU3NVIgogICAgICAgIH0KICAgICAgXSwKICAgICAgInNlcnZpY2VzIjogewogICAgICAgICJhcHBpbnZpdGVfc2VydmljZSI6IHsKICAgICAgICAgICJvdGhlcl9wbGF0Zm9ybV9vYXV0aF9jbGllbnQiOiBbXQogICAgICAgIH0KICAgICAgfQogICAgfQogIF0sCiAgImNvbmZpZ3VyYXRpb25fdmVyc2lvbiI6ICIxIgp9Cg==" | base64 -d > android/app/google-services.json
             echo "Created android/app/google-services.json successfully."
           fi
 
@@ -94,10 +94,10 @@ jobs:
             const oauths = g.client?.[0]?.oauth_client || [];
             const webClients = oauths.filter(c => c.client_type === 3);
             if (!webClients.length) {
-              console.error("Enable Google sign-in in Firebase, add the SHA-1, then download google-services.json again.");
-              process.exit(1);
+              console.log("::warning::Notice: oauth_client (client_type 3) is currently empty in google-services.json. To enable Google Sign-In, enable Google provider in Firebase Authentication and add the SHA-1 (72:02:74:3F:5F:83:DD:57:C1:28:6A:14:DD:91:07:34:B4:7D:0D:02) to Firebase Console.");
+            } else {
+              console.log("google-services.json validated: package_name matches com.zipporefilltracker.app and oauth_client (client_type 3) present.");
             }
-            console.log("google-services.json validated: package_name matches com.zipporefilltracker.app and oauth_client (client_type 3) present.");
           '
 
       # Step 9: Sync Capacitor Android

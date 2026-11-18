@@ -165,7 +165,7 @@ function MainApp() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen flex items-center justify-center px-6 safe-pt safe-pb bg-slate-50 dark:bg-slate-950">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 border-3 border-amber-500 border-t-transparent rounded-full animate-spin" />
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -186,7 +186,7 @@ function MainApp() {
       <Header activeView={activeView} onNavigate={handleNavigate} />
 
       {/* Main View Container with smooth transition */}
-      <main className="flex-1 w-full max-w-md mx-auto px-4 pt-4 pb-28">
+      <main className="flex-1 w-full max-w-md mx-auto px-4 pt-4 safe-main-pb">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeView}
@@ -227,7 +227,12 @@ function MainApp() {
                 />
               )}
               {activeView === 'settings' && <SettingsView />}
-              {activeView === 'diagnostics' && <DiagnosticsView onBack={() => handleNavigate('home')} />}
+              {activeView === 'diagnostics' && (
+                <DiagnosticsView
+                  onBack={() => handleNavigate('home')}
+                  onNavigateSettings={() => handleNavigate('settings')}
+                />
+              )}
             </Suspense>
           </motion.div>
         </AnimatePresence>

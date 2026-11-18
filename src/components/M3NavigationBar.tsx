@@ -37,7 +37,7 @@ export function M3NavigationBar({ activeView, onNavigate }: M3NavigationBarProps
   return (
     <nav
       aria-label="Material 3 Navigation Bar"
-      className="fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-sys-color-surface-container)] border-t border-[var(--md-sys-color-outline-variant)]/20 shadow-lg select-none pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-sys-color-surface-container)] border-t border-[var(--md-sys-color-outline-variant)]/20 shadow-lg select-none safe-pb"
     >
       <div className="max-w-md mx-auto h-20 px-2 flex items-center justify-around">
         {NAV_ITEMS.map((item) => {

@@ -89,7 +89,7 @@ export function ProfileDropdown({
         style={{
           top: `${top}px`,
           right: `${right}px`,
-          maxHeight: 'calc(100vh - 80px)'
+          maxHeight: 'calc(100vh - 80px - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))'
         }}
         className="pointer-events-auto fixed w-72 rounded-[24px] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl py-2 overflow-y-auto animate-in fade-in zoom-in-95 duration-150 origin-top-right z-50"
       >

@@ -86,3 +86,11 @@ export function getLastSignInError(): SavedSignInError | null {
     return null;
   }
 }
+
+export function clearLastSignInError(): void {
+  try {
+    localStorage.removeItem(LAST_SIGNIN_ERROR_KEY);
+  } catch (e) {
+    console.warn('Failed to clear last sign-in error:', e);
+  }
+}

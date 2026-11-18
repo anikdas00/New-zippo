@@ -32,7 +32,7 @@ export function AppLockScreen() {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center p-6 bg-slate-950 text-white animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 safe-pt safe-pb bg-slate-950 text-white animate-in fade-in duration-200">
       {/* Background Subtle Ambience */}
       <div className="absolute inset-0 bg-radial-gradient from-amber-500/10 via-slate-950 to-slate-950 pointer-events-none" />
 

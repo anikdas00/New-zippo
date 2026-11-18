@@ -1,5 +1,5 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-BxcGbnan.js","assets/dist-Dj_BqFYQ.js","assets/index.esm-B61lXMwK.js"])))=>i.map(i=>d[i]);
-import { i as registerPlugin } from "./dist-Dj_BqFYQ.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-B8VB6eDx.js","assets/dist-PuGMdi5V.js","assets/index.esm-B61lXMwK.js"])))=>i.map(i=>d[i]);
+import { i as registerPlugin } from "./dist-PuGMdi5V.js";
 import { t as __vitePreload } from "./preload-helper-Bz-Ncc4N.js";
 // node_modules/@capacitor-firebase/authentication/dist/esm/definitions.js
 /**
@@ -47,5 +47,5 @@ var ProviderId;
 	ProviderId["PHONE"] = "phone";
 })(ProviderId || (ProviderId = {}));
 // node_modules/@capacitor-firebase/authentication/dist/esm/index.js
-var FirebaseAuthentication = registerPlugin("FirebaseAuthentication", { web: () => __vitePreload(() => import("./web-BxcGbnan.js").then((m) => new m.FirebaseAuthenticationWeb()), __vite__mapDeps([0,1,2])) });
+var FirebaseAuthentication = registerPlugin("FirebaseAuthentication", { web: () => __vitePreload(() => import("./web-B8VB6eDx.js").then((m) => new m.FirebaseAuthenticationWeb()), __vite__mapDeps([0,1,2])) });
 export { FirebaseAuthentication, Persistence, ProviderId };

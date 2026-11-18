@@ -15,7 +15,9 @@ import {
   RefreshCw,
   Clock,
   Send,
-  Share2
+  Share2,
+  Trash2,
+  ExternalLink
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
@@ -23,17 +25,26 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
+import { useToast } from '../../context/ToastContext';
 import { getApiBaseUrl, apiUrl } from '../../utils/api';
-import { getLastSignInError, SavedSignInError } from '../../utils/authErrorHints';
+import { getLastSignInError, clearLastSignInError, SavedSignInError } from '../../utils/authErrorHints';
 import { saveAndShareFile } from '../../lib/exportFile';
+import {
+  checkNotificationPermission,
+  requestNotificationPermission,
+  changeExactAlarmSetting,
+  scheduleWeeklyServiceReminders
+} from '../../utils/notifications';
 
 interface DiagnosticsViewProps {
   onBack: () => void;
+  onNavigateSettings?: () => void;
 }
 
-export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
+export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewProps) {
   const { user } = useAuth();
-  const { syncStatus } = useData();
+  const { syncStatus, profile } = useData();
+  const { showToast } = useToast();
 
   // App & Build info
   const [appInfo, setAppInfo] = useState<{ version: string; build: string }>({ version: '1.0.0', build: '1' });
@@ -66,6 +77,28 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
 
   useEffect(() => {
     loadDiagnostics();
+
+    const handleFocus = () => {
+      loadDiagnostics();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    let cleanupAppListener: (() => void) | undefined;
+    if (Capacitor.isNativePlatform()) {
+      const listener = App.addListener('appStateChange', (state) => {
+        if (state.isActive) {
+          loadDiagnostics();
+        }
+      });
+      cleanupAppListener = () => {
+        listener.then((l) => l.remove()).catch(() => {});
+      };
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      if (cleanupAppListener) cleanupAppListener();
+    };
   }, []);
 
   const loadDiagnostics = async () => {
@@ -82,20 +115,25 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
 
     // 3. Notifications & Reminders
     try {
-      const perm = await LocalNotifications.checkPermissions();
-      setNotificationPerm(perm.display || 'unknown');
+      const perm = await checkNotificationPermission();
+      setNotificationPerm(perm.status || 'unknown');
 
-      const pending = await LocalNotifications.getPending();
-      setPendingRemindersCount(pending.notifications?.length || 0);
+      if (Capacitor.isNativePlatform()) {
+        const pending = await LocalNotifications.getPending();
+        setPendingRemindersCount(pending.notifications?.length || 0);
 
-      if (typeof (LocalNotifications as any).checkExactNotificationSetting === 'function') {
-        const exact = await (LocalNotifications as any).checkExactNotificationSetting().catch(() => null);
-        setExactAlarmStatus(exact?.exact_alarm || 'granted');
+        if (typeof (LocalNotifications as any).checkExactNotificationSetting === 'function') {
+          const exact = await (LocalNotifications as any).checkExactNotificationSetting().catch(() => null);
+          setExactAlarmStatus(exact?.exact_alarm || 'granted');
+        } else {
+          setExactAlarmStatus('granted');
+        }
       } else {
-        setExactAlarmStatus('granted / not applicable');
+        setPendingRemindersCount(0);
+        setExactAlarmStatus('not applicable');
       }
-    } catch (e: any) {
-      setNotificationPerm(Notification?.permission || 'unsupported');
+    } catch {
+      setNotificationPerm(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
       setExactAlarmStatus('not applicable');
       setPendingRemindersCount(0);
     }
@@ -125,25 +163,66 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
     setMotionSupported(typeof window !== 'undefined' && 'DeviceMotionEvent' in window);
   };
 
+  const handleClearLastError = () => {
+    clearLastSignInError();
+    setLastError(null);
+    showToast('Last sign-in error cleared.', 'info');
+  };
+
+  const handleAllowNotifications = async () => {
+    const { granted, status } = await requestNotificationPermission();
+    setNotificationPerm(status);
+    if (granted) {
+      showToast('Notification permission granted!', 'success');
+      if (profile) {
+        await scheduleWeeklyServiceReminders(profile);
+      }
+    } else {
+      showToast('Notification permission was not granted.', 'error');
+    }
+    loadDiagnostics();
+  };
+
+  const handleOpenAlarmSettings = async () => {
+    if (Capacitor.isNativePlatform() && typeof (LocalNotifications as any).changeExactNotificationSetting === 'function') {
+      try {
+        await (LocalNotifications as any).changeExactNotificationSetting();
+      } catch {
+        await changeExactAlarmSetting();
+      }
+    } else {
+      await changeExactAlarmSetting();
+    }
+    setTimeout(() => {
+      loadDiagnostics();
+    }, 1500);
+  };
+
   const handleSendTestNotification = async () => {
     try {
-      const perm = await LocalNotifications.requestPermissions();
-      if (perm.display !== 'granted') {
-        alert('Notification permission is required to send reminders.');
+      const { granted } = await requestNotificationPermission();
+      if (!granted) {
+        showToast('Notification permission is required to send reminders.', 'error');
         return;
       }
 
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: 99999,
-            title: '🔥 Zippo Tracker Diagnostic Test',
-            body: 'Local notifications and alarm timers are active and functioning properly!',
-            schedule: { at: new Date(Date.now() + 1500) },
-            sound: 'default'
-          }
-        ]
-      });
+      if (Capacitor.isNativePlatform()) {
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: 99999,
+              title: 'Zippo Tracker Diagnostic Test',
+              body: 'Local notifications and alarm timers are active and functioning properly!',
+              schedule: { at: new Date(Date.now() + 1500) },
+              sound: 'default'
+            }
+          ]
+        });
+      } else if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('Zippo Tracker Diagnostic Test', {
+          body: 'Local notifications are active and functioning properly!'
+        });
+      }
 
       setTestNotificationSent(true);
       setTimeout(() => setTestNotificationSent(false), 3000);
@@ -151,13 +230,13 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
     } catch (err: any) {
       console.warn('Test notification fallback:', err);
       if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('🔥 Zippo Tracker Diagnostic Test', {
+        new Notification('Zippo Tracker Diagnostic Test', {
           body: 'Local notifications are active and functioning properly!'
         });
         setTestNotificationSent(true);
         setTimeout(() => setTestNotificationSent(false), 3000);
       } else {
-        alert('Unable to schedule notification: ' + (err.message || 'Permission denied'));
+        showToast('Unable to schedule notification: ' + (err.message || 'Permission denied'), 'error');
       }
     }
   };
@@ -244,6 +323,14 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
     ? user.email.replace(/^(.{2})(.*)(@.*)$/, (_, a, b, c) => a + '*'.repeat(Math.min(b.length, 4)) + c)
     : 'None';
 
+  const isLastErrorResolved = Boolean(
+    user &&
+      lastError &&
+      (!user.metadata?.lastSignInTime ||
+        new Date(lastError.time).getTime() <= new Date(user.metadata.lastSignInTime).getTime())
+  );
+  const weeklyServiceOn = profile?.weeklyServiceEnabled ?? true;
+
   const generateReportText = () => {
     return [
       '========================================',
@@ -257,12 +344,13 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
       '',
       '[LAST SIGN-IN ERROR]',
       lastError
-        ? `Code: ${lastError.code}\nHint: ${lastError.hint}\nRaw: ${lastError.message}\nTime: ${lastError.time}`
+        ? `Status: ${isLastErrorResolved ? 'Resolved' : 'Active'}\nCode: ${lastError.code}\nHint: ${lastError.hint}\nRaw: ${lastError.message}\nTime: ${lastError.time}`
         : 'None recorded (clean session)',
       '',
       '[NOTIFICATIONS & REMINDERS]',
       `Display Permission: ${notificationPerm}`,
       `Exact Alarm Setting: ${exactAlarmStatus}`,
+      `Weekly Service: ${weeklyServiceOn ? 'on' : 'off'}`,
       `Pending Scheduled Reminders: ${pendingRemindersCount}`,
       '',
       '[HARDWARE & PERMISSIONS]',
@@ -375,27 +463,81 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
 
       {/* 2. Last Sign-In Error */}
       <div className="rounded-3xl p-5 bg-[var(--md-sys-color-surface-container)] border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs space-y-3">
-        <div className="flex items-center gap-2 pb-2 border-b border-[var(--md-sys-color-outline-variant)]/20">
-          <AlertTriangle className="w-4 h-4 text-rose-500" />
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-            Last Sign-In Error
-          </h3>
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--md-sys-color-outline-variant)]/20">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className={`w-4 h-4 ${isLastErrorResolved ? 'text-emerald-500' : 'text-rose-500'}`} />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+              Last Sign-In Error
+            </h3>
+            {isLastErrorResolved && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                Resolved
+              </span>
+            )}
+          </div>
+          {lastError && (
+            <button
+              type="button"
+              onClick={handleClearLastError}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--md-sys-color-surface)] hover:bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)] border border-[var(--md-sys-color-outline-variant)]/40 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>Clear</span>
+            </button>
+          )}
         </div>
 
         {lastError ? (
-          <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs space-y-2">
-            <div>
-              <p className="font-bold text-rose-800 dark:text-rose-300">
-                {lastError.hint}
-              </p>
-              <p className="font-mono text-[10px] text-rose-600 dark:text-rose-400 mt-0.5">
-                Code: {lastError.code}
-              </p>
+          <div
+            className={`p-3.5 rounded-2xl border text-xs space-y-2 ${
+              isLastErrorResolved
+                ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-900/40'
+                : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p
+                  className={`font-bold ${
+                    isLastErrorResolved
+                      ? 'text-emerald-800 dark:text-emerald-300'
+                      : 'text-rose-800 dark:text-rose-300'
+                  }`}
+                >
+                  {lastError.hint}
+                </p>
+                <p
+                  className={`font-mono text-[10px] mt-0.5 ${
+                    isLastErrorResolved
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  Code: {lastError.code}
+                </p>
+              </div>
+              {isLastErrorResolved && (
+                <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                  Resolved
+                </span>
+              )}
             </div>
-            <p className="text-[11px] text-rose-700/80 dark:text-rose-400/80 italic break-words">
+            <p
+              className={`text-[11px] italic break-words ${
+                isLastErrorResolved
+                  ? 'text-emerald-700/80 dark:text-emerald-400/80'
+                  : 'text-rose-700/80 dark:text-rose-400/80'
+              }`}
+            >
               "{lastError.message}"
             </p>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 border-t border-rose-200/50 dark:border-rose-900/30 pt-1">
+            <p
+              className={`text-[10px] text-slate-500 dark:text-slate-400 border-t pt-1 ${
+                isLastErrorResolved
+                  ? 'border-emerald-200/60 dark:border-emerald-900/30'
+                  : 'border-rose-200/50 dark:border-rose-900/30'
+              }`}
+            >
               Recorded at: {new Date(lastError.time).toLocaleString()}
             </p>
           </div>
@@ -419,18 +561,72 @@ export function DiagnosticsView({ onBack }: DiagnosticsViewProps) {
         </div>
 
         <div className="space-y-2 text-xs">
-          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between">
-            <span className="text-slate-500 dark:text-slate-400">Permission</span>
-            <span className={`font-bold ${notificationPerm === 'granted' ? 'text-emerald-500' : 'text-amber-500'}`}>
-              {notificationPerm}
-            </span>
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2">
+            <div>
+              <span className="text-slate-500 dark:text-slate-400">Permission: </span>
+              <span className={`font-bold ${notificationPerm === 'granted' ? 'text-emerald-500' : 'text-amber-500'}`}>
+                {notificationPerm}
+              </span>
+            </div>
+            {notificationPerm !== 'granted' && (
+              <button
+                type="button"
+                onClick={handleAllowNotifications}
+                className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer"
+              >
+                Allow notifications
+              </button>
+            )}
           </div>
 
-          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between">
-            <span className="text-slate-500 dark:text-slate-400">Exact Alarm Setting</span>
-            <span className="font-semibold text-slate-700 dark:text-slate-300">
-              {exactAlarmStatus}
-            </span>
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-slate-500 dark:text-slate-400">Exact Alarm Setting: </span>
+                <span
+                  className={`font-semibold ${
+                    exactAlarmStatus === 'denied'
+                      ? 'text-amber-500 font-bold'
+                      : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {exactAlarmStatus}
+                </span>
+              </div>
+              {exactAlarmStatus === 'denied' && (
+                <button
+                  type="button"
+                  onClick={handleOpenAlarmSettings}
+                  className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer"
+                >
+                  Open alarm settings
+                </button>
+              )}
+            </div>
+            {exactAlarmStatus === 'denied' && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Allow Alarms &amp; reminders so weekly reminders arrive on time.
+              </p>
+            )}
+          </div>
+
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2">
+            <div>
+              <span className="text-slate-500 dark:text-slate-400">Weekly service: </span>
+              <span className={`font-bold ${weeklyServiceOn ? 'text-emerald-500' : 'text-slate-500 dark:text-slate-400'}`}>
+                {weeklyServiceOn ? 'on' : 'off'}
+              </span>
+            </div>
+            {onNavigateSettings && (
+              <button
+                type="button"
+                onClick={onNavigateSettings}
+                className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--md-sys-color-surface-container-high)] hover:opacity-90 text-[var(--md-sys-color-primary)] border border-[var(--md-sys-color-outline-variant)]/30 transition-colors cursor-pointer"
+              >
+                <span>Open setting</span>
+                <ExternalLink className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
           <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between">

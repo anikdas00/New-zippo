@@ -549,7 +549,7 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
     return (
       <div className="space-y-4 pb-16 animate-in fade-in duration-150">
         {/* Sticky top action bar */}
-        <div className="sticky top-16 z-30 py-2.5 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 shadow-xs">
+        <div className="sticky safe-sticky-subbar z-30 py-2.5 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 shadow-xs">
           <div>
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
               Customize Home Layout
@@ -661,8 +661,8 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
 
         {/* Reset Confirmation Modal */}
         {showResetConfirm && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+            <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4 safe-dialog-max-h overflow-y-auto">
               <div className="flex items-center gap-2.5 text-amber-600 dark:text-amber-400">
                 <RotateCcw className="w-5 h-5" />
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">

@@ -1,9 +1,9 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-i1XskCsT.js","assets/dist-Dj_BqFYQ.js","assets/web-CUEeT4n4.js","assets/web-BMLvdTNW.js","assets/SmartInsightsView-B11S-CPR.js","assets/rolldown-runtime-SbdDWaPq.js","assets/ToastContext-BzzTZx7Q.js","assets/index.esm-B61lXMwK.js","assets/preload-helper-Bz-Ncc4N.js","assets/definitions-6LZk6z8n.js","assets/definitions-DRr6ab5W.js","assets/esm-qXq5cLqt.js","assets/share-2-CmdGEPPn.js","assets/BottlesView-DtgRr4-8.js","assets/ServiceView-KGHZE_qG.js","assets/SettingsView-DG7ebFwF.js","assets/bell-DCO3W_rs.js","assets/LightersView-CHZQ68Rz.js","assets/BackupRestoreView-CGHmp7LH.js","assets/DiagnosticsView-C2zX5JHk.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-_uKyzUZZ.js","assets/dist-PuGMdi5V.js","assets/web-C6c3-c7h.js","assets/web-CoshdLEt.js","assets/SmartInsightsView-Cvc-zcLg.js","assets/rolldown-runtime-SbdDWaPq.js","assets/ToastContext-tojQj_6s.js","assets/index.esm-B61lXMwK.js","assets/preload-helper-Bz-Ncc4N.js","assets/definitions-6LZk6z8n.js","assets/definitions-DRr6ab5W.js","assets/esm-82QXEBzU.js","assets/share-2-CE_C12V6.js","assets/BottlesView-BXldq7nG.js","assets/ServiceView-Dc8pZq76.js","assets/SettingsView-CNskl3Yo.js","assets/bell-NpoiwFuf.js","assets/LightersView-DqkNmAUJ.js","assets/BackupRestoreView-rQ-Xhs3m.js","assets/DiagnosticsView-DSbufzTB.js"])))=>i.map(i=>d[i]);
 import { r as __toESM, t as __commonJSMin } from "./rolldown-runtime-SbdDWaPq.js";
-import { D as AuthProvider, E as triggerHaptic, M as require_react_dom, N as require_react, O as useAuth, S as scheduleWeeklyServiceReminders, a as CircleCheck, b as registerNotificationNavigation, c as DEFAULT_LAYOUT_CONFIG, g as isApiConfigured, i as X, j as getLoginErrorHint, k as require_jsx_runtime, l as DataProvider, m as fetchWithAuth, n as dispatchToast, o as CircleAlert, r as useToast, s as createLucideIcon, t as ToastProvider, u as useData, w as setupNotificationListeners } from "./ToastContext-BzzTZx7Q.js";
-import { i as registerPlugin, t as Capacitor } from "./dist-Dj_BqFYQ.js";
+import { D as AuthProvider, E as triggerHaptic, M as getLoginErrorHint, N as require_react_dom, O as useAuth, P as require_react, S as scheduleWeeklyServiceReminders, a as CircleCheck, b as registerNotificationNavigation, c as DEFAULT_LAYOUT_CONFIG, g as isApiConfigured, i as X, k as require_jsx_runtime, l as DataProvider, m as fetchWithAuth, n as dispatchToast, o as CircleAlert, r as useToast, s as createLucideIcon, t as ToastProvider, u as useData, w as setupNotificationListeners } from "./ToastContext-tojQj_6s.js";
+import { i as registerPlugin, t as Capacitor } from "./dist-PuGMdi5V.js";
 import { t as __vitePreload } from "./preload-helper-Bz-Ncc4N.js";
-import { t as App$1 } from "./esm-qXq5cLqt.js";
+import { t as App$1 } from "./esm-82QXEBzU.js";
 // \0vite/modulepreload-polyfill.js
 (function polyfill() {
 	const relList = document.createElement("link").relList;
@@ -12210,7 +12210,7 @@ function ProfileDropdown({ isOpen, onClose, anchorRect, activeView, onNavigate }
 			style: {
 				top: `${top}px`,
 				right: `${right}px`,
-				maxHeight: "calc(100vh - 80px)"
+				maxHeight: "calc(100vh - 80px - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))"
 			},
 			className: "pointer-events-auto fixed w-72 rounded-[24px] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl py-2 overflow-y-auto animate-in fade-in zoom-in-95 duration-150 origin-top-right z-50",
 			children: [
@@ -12315,7 +12315,7 @@ function Header({ activeView, onNavigate }) {
 		return avatarButtonRef.current?.getBoundingClientRect() || null;
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("header", {
-		className: "sticky top-0 z-40 w-full bg-[var(--md-sys-color-surface)]/95 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 transition-colors",
+		className: "sticky top-0 z-40 w-full safe-pt bg-[var(--md-sys-color-surface)]/95 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 transition-colors",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "max-w-md mx-auto px-4 h-16 flex items-center justify-between",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -12392,11 +12392,11 @@ function LoginView() {
 		}
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "min-h-screen flex flex-col items-center justify-between p-6 max-w-md mx-auto relative overflow-hidden bg-gradient-to-b from-slate-50 via-white to-amber-50/20 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950",
+		className: "min-h-screen flex flex-col items-center justify-between px-6 safe-pt safe-pb max-w-md mx-auto relative overflow-hidden bg-gradient-to-b from-slate-50 via-white to-amber-50/20 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 h-72 bg-gradient-to-tr from-amber-500/15 to-orange-500/20 rounded-full blur-3xl pointer-events-none" }),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "w-full pt-8 text-center",
+				className: "w-full pt-2 text-center",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 					className: "text-[11px] font-bold tracking-widest text-amber-600 dark:text-amber-400 uppercase bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20",
 					children: "Precision Lighter Fuel Log"
@@ -12445,7 +12445,7 @@ function LoginView() {
 				]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "w-full space-y-4 z-10 pb-6",
+				className: "w-full space-y-4 z-10 pb-2",
 				children: [
 					authError && (() => {
 						const { hint, rawCode } = getLoginErrorHint(authError.code, authError.message);
@@ -16515,7 +16515,7 @@ function TypedVerificationModal({ isOpen, onClose, onConfirm, actionType, summar
 	};
 	const isDelete = actionType === "delete";
 	return (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-xs transition-opacity animate-in fade-in duration-200",
+		className: "fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:px-4 safe-pt safe-pb bg-black/65 backdrop-blur-xs transition-opacity animate-in fade-in duration-200",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			className: "absolute inset-0",
 			onClick: onClose,
@@ -16523,7 +16523,7 @@ function TypedVerificationModal({ isOpen, onClose, onConfirm, actionType, summar
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			role: "dialog",
 			"aria-modal": "true",
-			className: "relative z-10 w-full max-sm:fixed max-sm:bottom-0 max-sm:inset-x-0 max-sm:rounded-t-[28px] max-sm:max-h-[90vh] sm:max-w-md sm:rounded-[28px] sm:max-h-[85vh] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border-t sm:border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 sm:zoom-in-95 duration-200",
+			className: "relative z-10 w-full max-sm:fixed max-sm:bottom-0 max-sm:inset-x-0 max-sm:rounded-t-[28px] safe-sheet-max-h sm:max-w-md sm:rounded-[28px] sm:max-h-[85vh] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border-t sm:border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 sm:zoom-in-95 duration-200",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "sticky top-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 py-4 border-b border-[var(--md-sys-color-outline-variant)]/20 flex items-start justify-between",
@@ -16638,7 +16638,7 @@ function TypedVerificationModal({ isOpen, onClose, onConfirm, actionType, summar
 					]
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "sticky bottom-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 py-3.5 border-t border-[var(--md-sys-color-outline-variant)]/20 flex items-center gap-3",
+					className: "sticky bottom-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 pt-3.5 safe-pb border-t border-[var(--md-sys-color-outline-variant)]/20 flex items-center gap-3",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						onClick: onClose,
@@ -16980,9 +16980,9 @@ function CheckFuelLevelModal({ isOpen, onClose, bottle }) {
 		if (fileInputRef.current) fileInputRef.current.value = "";
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200",
+		className: "fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/60 backdrop-blur-xs animate-in fade-in duration-200",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto",
+			className: "w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800",
@@ -18088,10 +18088,10 @@ var Encoding;
 	Encoding["UTF16"] = "utf16";
 })(Encoding || (Encoding = {}));
 // node_modules/@capacitor/filesystem/dist/esm/index.js
-var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-i1XskCsT.js").then((m) => new m.FilesystemWeb()), __vite__mapDeps([0,1])) });
+var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-_uKyzUZZ.js").then((m) => new m.FilesystemWeb()), __vite__mapDeps([0,1])) });
 f();
 // node_modules/@capacitor/share/dist/esm/index.js
-var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-CUEeT4n4.js").then((m) => new m.ShareWeb()), __vite__mapDeps([2,1])) });
+var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-C6c3-c7h.js").then((m) => new m.ShareWeb()), __vite__mapDeps([2,1])) });
 // src/lib/exportFile.ts
 /**
 * Converts a Blob to a base64 string (without the data URL header).
@@ -18515,9 +18515,9 @@ function RefillHistory() {
 				confirmLabel: "Delete"
 			}),
 			editingRefill && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150",
+				className: "fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/60 backdrop-blur-xs animate-in fade-in duration-150",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4",
+					className: "w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800",
@@ -31027,7 +31027,7 @@ function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }) {
 		className: "space-y-4 pb-16 animate-in fade-in duration-150",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "sticky top-16 z-30 py-2.5 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 shadow-xs",
+				className: "sticky safe-sticky-subbar z-30 py-2.5 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 shadow-xs",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
 					className: "text-sm font-extrabold text-slate-900 dark:text-white leading-tight",
 					children: "Customize Home Layout"
@@ -31121,9 +31121,9 @@ function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }) {
 				})]
 			}),
 			showResetConfirm && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150",
+				className: "fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/60 backdrop-blur-xs animate-in fade-in duration-150",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4",
+					className: "w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4 safe-dialog-max-h overflow-y-auto",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center gap-2.5 text-amber-600 dark:text-amber-400",
@@ -31202,7 +31202,7 @@ function PWAInstallBanner() {
 		} catch {}
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "fixed bottom-4 left-4 right-4 max-w-md mx-auto z-40 p-3 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-3 duration-200",
+		className: "fixed safe-pwa-bottom left-4 right-4 max-w-md mx-auto z-40 p-3 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-3 duration-200",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "flex items-center gap-2.5 min-w-0",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -31317,9 +31317,9 @@ function WelcomeWizard({ isOpen, onFinish, onOpenLogRefill }) {
 		if (logRefill && onOpenLogRefill) setTimeout(() => onOpenLogRefill(), 200);
 	};
 	return (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200",
+		className: "fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/75 backdrop-blur-md animate-in fade-in duration-200",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "relative w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 overflow-hidden",
+			className: "relative w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 safe-dialog-max-h overflow-y-auto",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "absolute -top-16 -right-16 w-36 h-36 bg-amber-500/20 rounded-full blur-2xl pointer-events-none" }),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -31753,7 +31753,7 @@ function M3NavigationBar({ activeView, onNavigate }) {
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("nav", {
 		"aria-label": "Material 3 Navigation Bar",
-		className: "fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-sys-color-surface-container)] border-t border-[var(--md-sys-color-outline-variant)]/20 shadow-lg select-none pb-[env(safe-area-inset-bottom)]",
+		className: "fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-sys-color-surface-container)] border-t border-[var(--md-sys-color-outline-variant)]/20 shadow-lg select-none safe-pb",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			className: "max-w-md mx-auto h-20 px-2 flex items-center justify-around",
 			children: NAV_ITEMS.map((item) => {
@@ -31787,7 +31787,7 @@ function M3NavigationBar({ activeView, onNavigate }) {
 	});
 }
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-BMLvdTNW.js").then((m) => new m.SplashScreenWeb()), __vite__mapDeps([3,1])) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-CoshdLEt.js").then((m) => new m.SplashScreenWeb()), __vite__mapDeps([3,1])) });
 // src/utils/capacitorInit.ts
 /**
 * Initialize native Capacitor platform features when running on Android.
@@ -31832,7 +31832,7 @@ function AppLockScreen() {
 		}
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "fixed inset-0 z-[100] flex flex-col items-center justify-center p-6 bg-slate-950 text-white animate-in fade-in duration-200",
+		className: "fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 safe-pt safe-pb bg-slate-950 text-white animate-in fade-in duration-200",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "absolute inset-0 bg-radial-gradient from-amber-500/10 via-slate-950 to-slate-950 pointer-events-none" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "w-full max-w-xs text-center space-y-6 relative z-10",
 			children: [
@@ -31909,13 +31909,13 @@ function initDeepLinkListener() {
 	}
 }
 // src/App.tsx
-var SmartInsightsView = (0, import_react.lazy)(() => __vitePreload(() => import("./SmartInsightsView-B11S-CPR.js").then((m) => ({ default: m.SmartInsightsView })), __vite__mapDeps([4,5,6,7,1,8,9,10,11,12])));
-var BottlesView = (0, import_react.lazy)(() => __vitePreload(() => import("./BottlesView-DtgRr4-8.js").then((m) => ({ default: m.BottlesView })), __vite__mapDeps([13,5,6,7,1,8,9,10,11])));
-var ServiceView = (0, import_react.lazy)(() => __vitePreload(() => import("./ServiceView-KGHZE_qG.js").then((m) => ({ default: m.ServiceView })), __vite__mapDeps([14,5,6,7,1,8,9,10,11])));
-var SettingsView = (0, import_react.lazy)(() => __vitePreload(() => import("./SettingsView-DG7ebFwF.js").then((m) => ({ default: m.SettingsView })), __vite__mapDeps([15,5,6,7,1,8,9,10,11,16])));
-var LightersView = (0, import_react.lazy)(() => __vitePreload(() => import("./LightersView-CHZQ68Rz.js").then((m) => ({ default: m.LightersView })), __vite__mapDeps([17,5,6,7,1,8,9,10,11])));
-var BackupRestoreView = (0, import_react.lazy)(() => __vitePreload(() => import("./BackupRestoreView-CGHmp7LH.js").then((m) => ({ default: m.BackupRestoreView })), __vite__mapDeps([18,5,6,7,1,8,9,10,11])));
-var DiagnosticsView = (0, import_react.lazy)(() => __vitePreload(() => import("./DiagnosticsView-C2zX5JHk.js").then((m) => ({ default: m.DiagnosticsView })), __vite__mapDeps([19,5,6,7,1,8,9,10,11,12,16])));
+var SmartInsightsView = (0, import_react.lazy)(() => __vitePreload(() => import("./SmartInsightsView-Cvc-zcLg.js").then((m) => ({ default: m.SmartInsightsView })), __vite__mapDeps([4,5,6,7,1,8,9,10,11,12])));
+var BottlesView = (0, import_react.lazy)(() => __vitePreload(() => import("./BottlesView-BXldq7nG.js").then((m) => ({ default: m.BottlesView })), __vite__mapDeps([13,5,6,7,1,8,9,10,11])));
+var ServiceView = (0, import_react.lazy)(() => __vitePreload(() => import("./ServiceView-Dc8pZq76.js").then((m) => ({ default: m.ServiceView })), __vite__mapDeps([14,5,6,7,1,8,9,10,11])));
+var SettingsView = (0, import_react.lazy)(() => __vitePreload(() => import("./SettingsView-CNskl3Yo.js").then((m) => ({ default: m.SettingsView })), __vite__mapDeps([15,5,6,7,1,8,9,10,11,16])));
+var LightersView = (0, import_react.lazy)(() => __vitePreload(() => import("./LightersView-DqkNmAUJ.js").then((m) => ({ default: m.LightersView })), __vite__mapDeps([17,5,6,7,1,8,9,10,11])));
+var BackupRestoreView = (0, import_react.lazy)(() => __vitePreload(() => import("./BackupRestoreView-rQ-Xhs3m.js").then((m) => ({ default: m.BackupRestoreView })), __vite__mapDeps([18,5,6,7,1,8,9,10,11])));
+var DiagnosticsView = (0, import_react.lazy)(() => __vitePreload(() => import("./DiagnosticsView-DSbufzTB.js").then((m) => ({ default: m.DiagnosticsView })), __vite__mapDeps([19,5,6,7,1,8,9,10,11,12,16])));
 function MainApp() {
 	const { user, loading } = useAuth();
 	const { profile, bottles, celebration, dismissCelebration } = useData();
@@ -31949,7 +31949,7 @@ function MainApp() {
 		window.addEventListener("focus", handleFocus);
 		let cleanupAppListener;
 		if (Capacitor.isNativePlatform()) __vitePreload(async () => {
-			const { App } = await import("./esm-qXq5cLqt.js").then((n) => n.n);
+			const { App } = await import("./esm-82QXEBzU.js").then((n) => n.n);
 			return { App };
 		}, __vite__mapDeps([11,5,1,8])).then(({ App }) => {
 			const listener = App.addListener("appStateChange", (state) => {
@@ -31985,7 +31985,7 @@ function MainApp() {
 		window.addEventListener("popstate", handlePopState);
 		let cleanupCapacitorListener;
 		if (typeof Capacitor !== "undefined" && Capacitor.isNativePlatform()) __vitePreload(async () => {
-			const { App } = await import("./esm-qXq5cLqt.js").then((n) => n.n);
+			const { App } = await import("./esm-82QXEBzU.js").then((n) => n.n);
 			return { App };
 		}, __vite__mapDeps([11,5,1,8])).then(({ App }) => {
 			const listener = App.addListener("backButton", () => {
@@ -32012,7 +32012,7 @@ function MainApp() {
 		}
 	};
 	if (loading) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: "min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950",
+		className: "min-h-screen flex items-center justify-center px-6 safe-pt safe-pb bg-slate-50 dark:bg-slate-950",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "flex flex-col items-center gap-3",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "w-10 h-10 border-3 border-amber-500 border-t-transparent rounded-full animate-spin" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -32030,7 +32030,7 @@ function MainApp() {
 				onNavigate: handleNavigate
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("main", {
-				className: "flex-1 w-full max-w-md mx-auto px-4 pt-4 pb-28",
+				className: "flex-1 w-full max-w-md mx-auto px-4 pt-4 safe-main-pb",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AnimatePresence, {
 					mode: "wait",
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.div, {
@@ -32079,7 +32079,10 @@ function MainApp() {
 									onExitLayoutMode: () => handleNavigate("home")
 								}),
 								activeView === "settings" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SettingsView, {}),
-								activeView === "diagnostics" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DiagnosticsView, { onBack: () => handleNavigate("home") })
+								activeView === "diagnostics" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DiagnosticsView, {
+									onBack: () => handleNavigate("home"),
+									onNavigateSettings: () => handleNavigate("settings")
+								})
 							]
 						})
 					}, activeView)

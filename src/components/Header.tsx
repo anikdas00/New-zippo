@@ -21,7 +21,7 @@ export function Header({ activeView, onNavigate }: HeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[var(--md-sys-color-surface)]/95 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 transition-colors">
+    <header className="sticky top-0 z-40 w-full safe-pt bg-[var(--md-sys-color-surface)]/95 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 transition-colors">
       <div className="max-w-md mx-auto px-4 h-16 flex items-center justify-between">
         {/* Brand / Logo (Material 3 Top App Bar Style) */}
         <button

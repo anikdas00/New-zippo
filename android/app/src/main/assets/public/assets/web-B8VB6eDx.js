@@ -1,6 +1,6 @@
-import { n as WebPlugin } from "./dist-Dj_BqFYQ.js";
+import { n as WebPlugin } from "./dist-PuGMdi5V.js";
 import { A as sendEmailVerification, B as signInWithPopup, C as linkWithCredential, E as linkWithRedirect, G as updatePassword, I as signInWithCustomToken, K as updateProfile, L as signInWithEmailAndPassword, M as sendSignInLinkToEmail, N as setPersistence, O as reload, P as signInAnonymously, R as signInWithEmailLink, S as isSignInWithEmailLink, T as linkWithPopup, U as unlink, V as signInWithRedirect, W as updateEmail, _ as getAdditionalUserInfo, a as OAuthCredential, b as inMemoryPersistence, c as TwitterAuthProvider, d as browserSessionPersistence, f as confirmPasswordReset, g as fetchSignInMethodsForEmail, h as deleteUser, i as GoogleAuthProvider, j as sendPasswordResetEmail, k as revokeAccessToken, l as applyActionCode, m as createUserWithEmailAndPassword, n as FacebookAuthProvider, o as OAuthProvider, p as connectAuthEmulator, q as verifyBeforeUpdateEmail, r as GithubAuthProvider, s as RecaptchaVerifier, t as EmailAuthProvider, u as browserLocalPersistence, v as getAuth, w as linkWithPhoneNumber, x as indexedDBLocalPersistence, y as getRedirectResult, z as signInWithPhoneNumber } from "./index.esm-B61lXMwK.js";
-import { Persistence, ProviderId } from "./esm-B9mhaEto.js";
+import { Persistence, ProviderId } from "./esm-4AY-Tsm9.js";
 // node_modules/@capacitor-firebase/authentication/dist/esm/web.js
 var FirebaseAuthenticationWeb = class FirebaseAuthenticationWeb extends WebPlugin {
 	constructor() {

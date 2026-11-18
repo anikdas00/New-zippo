@@ -1,10 +1,30 @@
 import { r as __toESM } from "./rolldown-runtime-SbdDWaPq.js";
-import { A as getLastSignInError, N as require_react, O as useAuth, T as LocalNotifications, f as NativeBiometric, h as getApiBaseUrl, k as require_jsx_runtime, p as apiUrl, s as createLucideIcon, u as useData } from "./ToastContext-BzzTZx7Q.js";
-import { D as RefreshCw, R as Fingerprint, S as ShieldCheck, T as Send, U as Copy, V as Database, Y as Activity, h as TriangleAlert, j as Mic, q as Check, t as saveAndShareFile } from "./index-bMn696Kg.js";
-import { n as ArrowLeft, t as Share2 } from "./share-2-CmdGEPPn.js";
-import { t as Bell } from "./bell-DCO3W_rs.js";
-import { t as Capacitor } from "./dist-Dj_BqFYQ.js";
-import { t as App } from "./esm-qXq5cLqt.js";
+import { A as clearLastSignInError, O as useAuth, P as require_react, S as scheduleWeeklyServiceReminders, T as LocalNotifications, _ as changeExactAlarmSetting, f as NativeBiometric, h as getApiBaseUrl, j as getLastSignInError, k as require_jsx_runtime, p as apiUrl, r as useToast, s as createLucideIcon, u as useData, x as requestNotificationPermission, y as checkNotificationPermission } from "./ToastContext-tojQj_6s.js";
+import { D as RefreshCw, R as Fingerprint, S as ShieldCheck, T as Send, U as Copy, V as Database, Y as Activity, _ as Trash2, h as TriangleAlert, j as Mic, q as Check, t as saveAndShareFile } from "./index-xbW40MLs.js";
+import { n as ArrowLeft, t as Share2 } from "./share-2-CE_C12V6.js";
+import { t as Bell } from "./bell-NpoiwFuf.js";
+import { t as Capacitor } from "./dist-PuGMdi5V.js";
+import { t as App } from "./esm-82QXEBzU.js";
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ExternalLink = createLucideIcon("external-link", [
+	["path", {
+		d: "M15 3h6v6",
+		key: "1q9fwt"
+	}],
+	["path", {
+		d: "M10 14 21 3",
+		key: "gplh6r"
+	}],
+	["path", {
+		d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+		key: "a6xqqp"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -66,14 +86,15 @@ var Smartphone = createLucideIcon("smartphone", [["rect", {
 // src/components/views/DiagnosticsView.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_jsx_runtime = require_jsx_runtime();
-function DiagnosticsView({ onBack }) {
+function DiagnosticsView({ onBack, onNavigateSettings }) {
 	const { user } = useAuth();
-	const { syncStatus } = useData();
+	const { syncStatus, profile } = useData();
+	const { showToast } = useToast();
 	const [appInfo, setAppInfo] = (0, import_react.useState)({
 		version: "1.0.0",
 		build: "1"
 	});
-	const buildTime = "2026-11-09T15:52:15.548Z";
+	const buildTime = "2026-11-18T11:50:41.590Z";
 	const [lastError, setLastError] = (0, import_react.useState)(null);
 	const [notificationPerm, setNotificationPerm] = (0, import_react.useState)("checking...");
 	const [exactAlarmStatus, setExactAlarmStatus] = (0, import_react.useState)("checking...");
@@ -90,6 +111,23 @@ function DiagnosticsView({ onBack }) {
 	const [copiedReport, setCopiedReport] = (0, import_react.useState)(false);
 	(0, import_react.useEffect)(() => {
 		loadDiagnostics();
+		const handleFocus = () => {
+			loadDiagnostics();
+		};
+		window.addEventListener("focus", handleFocus);
+		let cleanupAppListener;
+		if (Capacitor.isNativePlatform()) {
+			const listener = App.addListener("appStateChange", (state) => {
+				if (state.isActive) loadDiagnostics();
+			});
+			cleanupAppListener = () => {
+				listener.then((l) => l.remove()).catch(() => {});
+			};
+		}
+		return () => {
+			window.removeEventListener("focus", handleFocus);
+			if (cleanupAppListener) cleanupAppListener();
+		};
 	}, []);
 	const loadDiagnostics = async () => {
 		try {
@@ -106,16 +144,21 @@ function DiagnosticsView({ onBack }) {
 		}
 		setLastError(getLastSignInError());
 		try {
-			const perm = await LocalNotifications.checkPermissions();
-			setNotificationPerm(perm.display || "unknown");
-			const pending = await LocalNotifications.getPending();
-			setPendingRemindersCount(pending.notifications?.length || 0);
-			if (typeof LocalNotifications.checkExactNotificationSetting === "function") {
-				const exact = await LocalNotifications.checkExactNotificationSetting().catch(() => null);
-				setExactAlarmStatus(exact?.exact_alarm || "granted");
-			} else setExactAlarmStatus("granted / not applicable");
-		} catch (e) {
-			setNotificationPerm(Notification?.permission || "unsupported");
+			const perm = await checkNotificationPermission();
+			setNotificationPerm(perm.status || "unknown");
+			if (Capacitor.isNativePlatform()) {
+				const pending = await LocalNotifications.getPending();
+				setPendingRemindersCount(pending.notifications?.length || 0);
+				if (typeof LocalNotifications.checkExactNotificationSetting === "function") {
+					const exact = await LocalNotifications.checkExactNotificationSetting().catch(() => null);
+					setExactAlarmStatus(exact?.exact_alarm || "granted");
+				} else setExactAlarmStatus("granted");
+			} else {
+				setPendingRemindersCount(0);
+				setExactAlarmStatus("not applicable");
+			}
+		} catch {
+			setNotificationPerm(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
 			setExactAlarmStatus("not applicable");
 			setPendingRemindersCount(0);
 		}
@@ -136,29 +179,56 @@ function DiagnosticsView({ onBack }) {
 		}
 		setMotionSupported(typeof window !== "undefined" && "DeviceMotionEvent" in window);
 	};
+	const handleClearLastError = () => {
+		clearLastSignInError();
+		setLastError(null);
+		showToast("Last sign-in error cleared.", "info");
+	};
+	const handleAllowNotifications = async () => {
+		const { granted, status } = await requestNotificationPermission();
+		setNotificationPerm(status);
+		if (granted) {
+			showToast("Notification permission granted!", "success");
+			if (profile) await scheduleWeeklyServiceReminders(profile);
+		} else showToast("Notification permission was not granted.", "error");
+		loadDiagnostics();
+	};
+	const handleOpenAlarmSettings = async () => {
+		if (Capacitor.isNativePlatform() && typeof LocalNotifications.changeExactNotificationSetting === "function") try {
+			await LocalNotifications.changeExactNotificationSetting();
+		} catch {
+			await changeExactAlarmSetting();
+		}
+		else await changeExactAlarmSetting();
+		setTimeout(() => {
+			loadDiagnostics();
+		}, 1500);
+	};
 	const handleSendTestNotification = async () => {
 		try {
-			if ((await LocalNotifications.requestPermissions()).display !== "granted") {
-				alert("Notification permission is required to send reminders.");
+			const { granted } = await requestNotificationPermission();
+			if (!granted) {
+				showToast("Notification permission is required to send reminders.", "error");
 				return;
 			}
-			await LocalNotifications.schedule({ notifications: [{
+			if (Capacitor.isNativePlatform()) await LocalNotifications.schedule({ notifications: [{
 				id: 99999,
-				title: "🔥 Zippo Tracker Diagnostic Test",
+				title: "Zippo Tracker Diagnostic Test",
 				body: "Local notifications and alarm timers are active and functioning properly!",
 				schedule: { at: new Date(Date.now() + 1500) },
 				sound: "default"
 			}] });
+			else if ("Notification" in window && Notification.permission === "granted") new Notification("Zippo Tracker Diagnostic Test", { body: "Local notifications are active and functioning properly!" });
 			setTestNotificationSent(true);
 			setTimeout(() => setTestNotificationSent(false), 3e3);
 			loadDiagnostics();
 		} catch (err) {
 			console.warn("Test notification fallback:", err);
 			if ("Notification" in window && Notification.permission === "granted") {
-				new Notification("🔥 Zippo Tracker Diagnostic Test", { body: "Local notifications are active and functioning properly!" });
+				new Notification("Zippo Tracker Diagnostic Test", { body: "Local notifications are active and functioning properly!" });
 				setTestNotificationSent(true);
 				setTimeout(() => setTestNotificationSent(false), 3e3);
-			} else alert("Unable to schedule notification: " + (err.message || "Permission denied"));
+			} else showToast("Unable to schedule notification: " + (err.message || "Permission denied"), "error");
 		}
 	};
 	const handleTestServer = async () => {
@@ -231,6 +301,8 @@ function DiagnosticsView({ onBack }) {
 		}
 	};
 	const maskedEmail = user?.email ? user.email.replace(/^(.{2})(.*)(@.*)$/, (_, a, b, c) => a + "*".repeat(Math.min(b.length, 4)) + c) : "None";
+	const isLastErrorResolved = Boolean(user && lastError && (!user.metadata?.lastSignInTime || new Date(lastError.time).getTime() <= new Date(user.metadata.lastSignInTime).getTime()));
+	const weeklyServiceOn = profile?.weeklyServiceEnabled ?? true;
 	const generateReportText = () => {
 		return [
 			"========================================",
@@ -243,11 +315,12 @@ function DiagnosticsView({ onBack }) {
 			`User State: ${user ? `Signed in (UID: ${user.uid.slice(0, 8)}..., Email: ${maskedEmail})` : "Signed Out"}`,
 			"",
 			"[LAST SIGN-IN ERROR]",
-			lastError ? `Code: ${lastError.code}\nHint: ${lastError.hint}\nRaw: ${lastError.message}\nTime: ${lastError.time}` : "None recorded (clean session)",
+			lastError ? `Status: ${isLastErrorResolved ? "Resolved" : "Active"}\nCode: ${lastError.code}\nHint: ${lastError.hint}\nRaw: ${lastError.message}\nTime: ${lastError.time}` : "None recorded (clean session)",
 			"",
 			"[NOTIFICATIONS & REMINDERS]",
 			`Display Permission: ${notificationPerm}`,
 			`Exact Alarm Setting: ${exactAlarmStatus}`,
+			`Weekly Service: ${weeklyServiceOn ? "on" : "off"}`,
 			`Pending Scheduled Reminders: ${pendingRemindersCount}`,
 			"",
 			"[HARDWARE & PERMISSIONS]",
@@ -374,23 +447,44 @@ function DiagnosticsView({ onBack }) {
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "rounded-3xl p-5 bg-[var(--md-sys-color-surface-container)] border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs space-y-3",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-2 pb-2 border-b border-[var(--md-sys-color-outline-variant)]/20",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-4 h-4 text-rose-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-						className: "text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]",
-						children: "Last Sign-In Error"
+					className: "flex items-center justify-between gap-2 pb-2 border-b border-[var(--md-sys-color-outline-variant)]/20",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: `w-4 h-4 ${isLastErrorResolved ? "text-emerald-500" : "text-rose-500"}` }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]",
+								children: "Last Sign-In Error"
+							}),
+							isLastErrorResolved && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+								children: "Resolved"
+							})
+						]
+					}), lastError && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: handleClearLastError,
+						className: "flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--md-sys-color-surface)] hover:bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)] border border-[var(--md-sys-color-outline-variant)]/40 transition-colors cursor-pointer",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Clear" })]
 					})]
 				}), lastError ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs space-y-2",
+					className: `p-3.5 rounded-2xl border text-xs space-y-2 ${isLastErrorResolved ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-900/40" : "bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50"}`,
 					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "font-bold text-rose-800 dark:text-rose-300",
-							children: lastError.hint
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "font-mono text-[10px] text-rose-600 dark:text-rose-400 mt-0.5",
-							children: ["Code: ", lastError.code]
-						})] }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: `font-bold ${isLastErrorResolved ? "text-emerald-800 dark:text-emerald-300" : "text-rose-800 dark:text-rose-300"}`,
+								children: lastError.hint
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: `font-mono text-[10px] mt-0.5 ${isLastErrorResolved ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`,
+								children: ["Code: ", lastError.code]
+							})] }), isLastErrorResolved && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+								children: "Resolved"
+							})]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[11px] text-rose-700/80 dark:text-rose-400/80 italic break-words",
+							className: `text-[11px] italic break-words ${isLastErrorResolved ? "text-emerald-700/80 dark:text-emerald-400/80" : "text-rose-700/80 dark:text-rose-400/80"}`,
 							children: [
 								"\"",
 								lastError.message,
@@ -398,7 +492,7 @@ function DiagnosticsView({ onBack }) {
 							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[10px] text-slate-500 dark:text-slate-400 border-t border-rose-200/50 dark:border-rose-900/30 pt-1",
+							className: `text-[10px] text-slate-500 dark:text-slate-400 border-t pt-1 ${isLastErrorResolved ? "border-emerald-200/60 dark:border-emerald-900/30" : "border-rose-200/50 dark:border-rose-900/30"}`,
 							children: ["Recorded at: ", new Date(lastError.time).toLocaleString()]
 						})
 					]
@@ -424,23 +518,54 @@ function DiagnosticsView({ onBack }) {
 						className: "space-y-2 text-xs",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "text-slate-500 dark:text-slate-400",
-									children: "Permission"
+									children: "Permission: "
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: `font-bold ${notificationPerm === "granted" ? "text-emerald-500" : "text-amber-500"}`,
 									children: notificationPerm
+								})] }), notificationPerm !== "granted" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: handleAllowNotifications,
+									className: "shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer",
+									children: "Allow notifications"
 								})]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-500 dark:text-slate-400",
+										children: "Exact Alarm Setting: "
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `font-semibold ${exactAlarmStatus === "denied" ? "text-amber-500 font-bold" : "text-slate-700 dark:text-slate-300"}`,
+										children: exactAlarmStatus
+									})] }), exactAlarmStatus === "denied" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: handleOpenAlarmSettings,
+										className: "shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer",
+										children: "Open alarm settings"
+									})]
+								}), exactAlarmStatus === "denied" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] text-slate-500 dark:text-slate-400",
+									children: "Allow Alarms & reminders so weekly reminders arrive on time."
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "text-slate-500 dark:text-slate-400",
-									children: "Exact Alarm Setting"
+									children: "Weekly service: "
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "font-semibold text-slate-700 dark:text-slate-300",
-									children: exactAlarmStatus
+									className: `font-bold ${weeklyServiceOn ? "text-emerald-500" : "text-slate-500 dark:text-slate-400"}`,
+									children: weeklyServiceOn ? "on" : "off"
+								})] }), onNavigateSettings && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: onNavigateSettings,
+									className: "shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--md-sys-color-surface-container-high)] hover:opacity-90 text-[var(--md-sys-color-primary)] border border-[var(--md-sys-color-outline-variant)]/30 transition-colors cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Open setting" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ExternalLink, { className: "w-3 h-3" })]
 								})]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {

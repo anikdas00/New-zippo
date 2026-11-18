@@ -163,6 +163,28 @@ export function SettingsView() {
 
   useEffect(() => {
     refreshNotificationStatus();
+
+    const handleFocus = () => {
+      refreshNotificationStatus();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    let cleanupAppListener: (() => void) | undefined;
+    if (Capacitor.isNativePlatform()) {
+      const listener = App.addListener('appStateChange', (state) => {
+        if (state.isActive) {
+          refreshNotificationStatus();
+        }
+      });
+      cleanupAppListener = () => {
+        listener.then((l) => l.remove()).catch(() => {});
+      };
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      if (cleanupAppListener) cleanupAppListener();
+    };
   }, []);
 
   const handleRequestNotificationPermission = async () => {
@@ -567,10 +589,10 @@ export function SettingsView() {
 
             {/* Notification Permission Status, Exact Alarms & Test Button */}
             <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600 dark:text-slate-300">Notification Permission</span>
-                <div className="flex items-center gap-2">
-                  <span className={`font-bold capitalize ${
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="text-slate-600 dark:text-slate-300">Permission: </span>
+                  <span className={`font-bold ${
                     notifPermission === 'granted'
                       ? 'text-emerald-500'
                       : notifPermission === 'denied'
@@ -579,32 +601,37 @@ export function SettingsView() {
                   }`}>
                     {notifPermission}
                   </span>
-                  {notifPermission !== 'granted' && (
-                    <button
-                      type="button"
-                      onClick={handleRequestNotificationPermission}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer"
-                    >
-                      Fix
-                    </button>
-                  )}
                 </div>
+                {notifPermission !== 'granted' && (
+                  <button
+                    type="button"
+                    onClick={handleRequestNotificationPermission}
+                    className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer"
+                  >
+                    Allow notifications
+                  </button>
+                )}
               </div>
 
               {/* Exact Alarms on Android 12+ */}
               {!exactAlarmAllowed && (
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                    <span className="text-[11px] truncate">Exact alarms disabled.</span>
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                      <span className="text-[11px] font-semibold">Exact Alarm Setting: denied</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleFixExactAlarm}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors cursor-pointer"
+                    >
+                      Open alarm settings
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleFixExactAlarm}
-                    className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors cursor-pointer"
-                  >
-                    Allow
-                  </button>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-200/90 leading-snug">
+                    Allow Alarms &amp; reminders so weekly reminders arrive on time.
+                  </p>
                 </div>
               )}
 

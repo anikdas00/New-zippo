@@ -80,10 +80,8 @@
     background-color: var(--md-sys-color-surface);
     color: var(--md-sys-color-on-surface);
     -webkit-tap-highlight-color: transparent;
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
+    padding-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+    padding-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
   }
 
   input, textarea, select, [contenteditable="true"], .history-row, .select-text {
@@ -268,4 +266,37 @@
 .glass-header {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+}
+
+/* Safe-area inset utilities (Capacitor 8 SystemBars CSS vars -> env() fallback) */
+.safe-pt {
+  padding-top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 8px);
+}
+
+.safe-pb {
+  padding-bottom: calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 8px);
+}
+
+.safe-sticky-subbar {
+  top: calc(4rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 8px);
+}
+
+.safe-main-pb {
+  padding-bottom: calc(6.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 8px);
+}
+
+.safe-toast-top {
+  top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px);
+}
+
+.safe-pwa-bottom {
+  bottom: calc(5.75rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 8px);
+}
+
+.safe-dialog-max-h {
+  max-height: calc(100dvh - var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) - 32px);
+}
+
+.safe-sheet-max-h {
+  max-height: calc(100dvh - var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) - 16px);
 }

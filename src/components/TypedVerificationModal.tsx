@@ -159,7 +159,7 @@ export function TypedVerificationModal({
   const modalTitle = isDelete ? 'Confirm delete' : 'Confirm add';
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-xs transition-opacity animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:px-4 safe-pt safe-pb bg-black/65 backdrop-blur-xs transition-opacity animate-in fade-in duration-200">
       {/* Tap overlay to close */}
       <div className="absolute inset-0" onClick={onClose} aria-hidden="true" />
 
@@ -167,7 +167,7 @@ export function TypedVerificationModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="relative z-10 w-full max-sm:fixed max-sm:bottom-0 max-sm:inset-x-0 max-sm:rounded-t-[28px] max-sm:max-h-[90vh] sm:max-w-md sm:rounded-[28px] sm:max-h-[85vh] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border-t sm:border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 sm:zoom-in-95 duration-200"
+        className="relative z-10 w-full max-sm:fixed max-sm:bottom-0 max-sm:inset-x-0 max-sm:rounded-t-[28px] safe-sheet-max-h sm:max-w-md sm:rounded-[28px] sm:max-h-[85vh] bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] border-t sm:border border-[var(--md-sys-color-outline-variant)]/30 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 sm:zoom-in-95 duration-200"
       >
         {/* Sticky Header */}
         <div className="sticky top-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 py-4 border-b border-[var(--md-sys-color-outline-variant)]/20 flex items-start justify-between">
@@ -288,7 +288,7 @@ export function TypedVerificationModal({
 
         {/* Sticky Keyboard-Safe Footer */}
         {/* Sticky Footer */}
-        <div className="sticky bottom-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 py-3.5 border-t border-[var(--md-sys-color-outline-variant)]/20 flex items-center gap-3">
+        <div className="sticky bottom-0 z-20 bg-[var(--md-sys-color-surface-container-high)]/95 backdrop-blur-md px-5 pt-3.5 safe-pb border-t border-[var(--md-sys-color-outline-variant)]/20 flex items-center gap-3">
           <button
             type="button"
             onClick={onClose}

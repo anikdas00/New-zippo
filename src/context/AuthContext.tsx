@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { auth, signInWithGoogleUniversal, signOutUser } from '../firebase';
-import { saveLastSignInError } from '../utils/authErrorHints';
+import { saveLastSignInError, clearLastSignInError } from '../utils/authErrorHints';
 
 interface AuthContextType {
   user: User | null;
@@ -46,6 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       await signInWithGoogleUniversal();
+      clearLastSignInError();
     } catch (err: any) {
       console.error('Google Sign-In Error:', err);
       const code = err?.code || (err?.message?.includes('code 10') ? '10' : 'auth/unknown');

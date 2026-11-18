@@ -21,12 +21,12 @@ export function LoginView() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-between p-6 max-w-md mx-auto relative overflow-hidden bg-gradient-to-b from-slate-50 via-white to-amber-50/20 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div className="min-h-screen flex flex-col items-center justify-between px-6 safe-pt safe-pb max-w-md mx-auto relative overflow-hidden bg-gradient-to-b from-slate-50 via-white to-amber-50/20 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       {/* Decorative ambient background glows */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 h-72 bg-gradient-to-tr from-amber-500/15 to-orange-500/20 rounded-full blur-3xl pointer-events-none" />
 
       {/* Top spacer */}
-      <div className="w-full pt-8 text-center">
+      <div className="w-full pt-2 text-center">
         <span className="text-[11px] font-bold tracking-widest text-amber-600 dark:text-amber-400 uppercase bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20">
           Precision Lighter Fuel Log
         </span>
@@ -67,7 +67,7 @@ export function LoginView() {
       </div>
 
       {/* Bottom Action Area */}
-      <div className="w-full space-y-4 z-10 pb-6">
+      <div className="w-full space-y-4 z-10 pb-2">
         {/* Error Notification if login fails */}
         {authError && (() => {
           const { hint, rawCode } = getLoginErrorHint(authError.code, authError.message);

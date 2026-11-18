@@ -1,11 +1,11 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/esm-B9mhaEto.js","assets/dist-Dj_BqFYQ.js","assets/preload-helper-Bz-Ncc4N.js","assets/web-CBUzuz9H.js","assets/definitions-6LZk6z8n.js","assets/web-PkK6mjP-.js","assets/web-DxyoExgk.js","assets/definitions-DRr6ab5W.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/esm-4AY-Tsm9.js","assets/dist-PuGMdi5V.js","assets/preload-helper-Bz-Ncc4N.js","assets/web-CLeVsBip.js","assets/definitions-6LZk6z8n.js","assets/web-BDHQ0UX3.js","assets/web-DXxlfjzn.js","assets/definitions-DRr6ab5W.js"])))=>i.map(i=>d[i]);
 import { r as __toESM, t as __commonJSMin } from "./rolldown-runtime-SbdDWaPq.js";
 import { $ as getApps, B as signInWithPopup, D as onAuthStateChanged, F as signInWithCredential, H as signOut, J as SDK_VERSION, Q as getApp, V as signInWithRedirect, X as _isFirebaseServerApp, Y as _getProvider, Z as _registerComponent, at as FirebaseError, ct as getDefaultEmulatorHostnameAndPort, dt as getUA, et as initializeApp, ft as isCloudWorkstation, gt as pingServer, ht as isSafariOrWebkit, i as GoogleAuthProvider, it as Component, lt as getGlobal, mt as isSafari, nt as LogLevel, ot as createMockUserToken, pt as isIndexedDBAvailable, rt as Logger, st as deepEqual, tt as registerVersion, ut as getModularInstance, v as getAuth } from "./index.esm-B61lXMwK.js";
-import { i as registerPlugin, t as Capacitor } from "./dist-Dj_BqFYQ.js";
+import { i as registerPlugin, t as Capacitor } from "./dist-PuGMdi5V.js";
 import { t as __vitePreload } from "./preload-helper-Bz-Ncc4N.js";
 import { n as NotificationType, t as ImpactStyle } from "./definitions-6LZk6z8n.js";
 import "./definitions-DRr6ab5W.js";
-import { t as App } from "./esm-qXq5cLqt.js";
+import { t as App } from "./esm-82QXEBzU.js";
 // node_modules/react/cjs/react.production.js
 /**
 * @license React
@@ -30352,7 +30352,7 @@ async function testConnection() {
 async function signInWithGoogleUniversal() {
 	if (typeof Capacitor !== "undefined" && Capacitor.isNativePlatform()) try {
 		const { FirebaseAuthentication } = await __vitePreload(async () => {
-			const { FirebaseAuthentication } = await import("./esm-B9mhaEto.js");
+			const { FirebaseAuthentication } = await import("./esm-4AY-Tsm9.js");
 			return { FirebaseAuthentication };
 		}, __vite__mapDeps([0,1,2]));
 		await FirebaseAuthentication.signOut().catch(() => {});
@@ -30399,7 +30399,7 @@ async function signInWithGoogleUniversal() {
 async function signOutUser() {
 	if (typeof Capacitor !== "undefined" && Capacitor.isNativePlatform()) try {
 		const { FirebaseAuthentication } = await __vitePreload(async () => {
-			const { FirebaseAuthentication } = await import("./esm-B9mhaEto.js");
+			const { FirebaseAuthentication } = await import("./esm-4AY-Tsm9.js");
 			return { FirebaseAuthentication };
 		}, __vite__mapDeps([0,1,2]));
 		await FirebaseAuthentication.signOut().catch(() => {});
@@ -30455,6 +30455,13 @@ function getLastSignInError() {
 		return JSON.parse(raw);
 	} catch {
 		return null;
+	}
+}
+function clearLastSignInError() {
+	try {
+		localStorage.removeItem(LAST_SIGNIN_ERROR_KEY);
+	} catch (e) {
+		console.warn("Failed to clear last sign-in error:", e);
 	}
 }
 // node_modules/react/cjs/react-jsx-runtime.production.js
@@ -30523,6 +30530,7 @@ function AuthProvider({ children }) {
 		setAuthError(null);
 		try {
 			await signInWithGoogleUniversal();
+			clearLastSignInError();
 		} catch (err) {
 			console.error("Google Sign-In Error:", err);
 			const code = err?.code || (err?.message?.includes("code 10") ? "10" : "auth/unknown");
@@ -30560,7 +30568,7 @@ function useAuth() {
 	return (0, import_react.useContext)(AuthContext);
 }
 // node_modules/@capacitor/haptics/dist/esm/index.js
-var Haptics = registerPlugin("Haptics", { web: () => __vitePreload(() => import("./web-CBUzuz9H.js").then((m) => new m.HapticsWeb()), __vite__mapDeps([3,1,4])) });
+var Haptics = registerPlugin("Haptics", { web: () => __vitePreload(() => import("./web-CLeVsBip.js").then((m) => new m.HapticsWeb()), __vite__mapDeps([3,1,4])) });
 // src/utils/haptics.ts
 async function triggerHaptic(type = "light") {
 	try {
@@ -30634,7 +30642,7 @@ var Weekday;
 	Weekday[Weekday["Saturday"] = 7] = "Saturday";
 })(Weekday || (Weekday = {}));
 // node_modules/@capacitor/local-notifications/dist/esm/index.js
-var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-PkK6mjP-.js").then((m) => new m.LocalNotificationsWeb()), __vite__mapDeps([5,1])) });
+var LocalNotifications = registerPlugin("LocalNotifications", { web: () => __vitePreload(() => import("./web-BDHQ0UX3.js").then((m) => new m.LocalNotificationsWeb()), __vite__mapDeps([5,1])) });
 // src/utils/notifications.ts
 var SERVICE_CHANNEL_ID = "zippo-service";
 var openServiceCallback = null;
@@ -31027,7 +31035,7 @@ async function fetchWithAuth(path, options = {}) {
 	});
 }
 // node_modules/@capgo/capacitor-native-biometric/dist/esm/index.js
-var NativeBiometric = registerPlugin("NativeBiometric", { web: () => __vitePreload(() => import("./web-DxyoExgk.js").then((m) => new m.NativeBiometricWeb()), __vite__mapDeps([6,1,7])) });
+var NativeBiometric = registerPlugin("NativeBiometric", { web: () => __vitePreload(() => import("./web-DXxlfjzn.js").then((m) => new m.NativeBiometricWeb()), __vite__mapDeps([6,1,7])) });
 // src/utils/appLock.ts
 var lastBackgroundTimestamp = null;
 var lockCallback = null;
@@ -32570,7 +32578,7 @@ function ToastProvider({ children }) {
 		value: { showToast },
 		children: [children, typeof document !== "undefined" && (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			"aria-live": "polite",
-			className: "fixed top-5 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-4",
+			className: "fixed safe-toast-top left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-4",
 			children: toasts.map((toast) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: `pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs font-bold shadow-xl border backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-3 duration-200 ${toast.type === "error" ? "bg-rose-900/90 text-rose-100 border-rose-700/80" : toast.type === "info" ? "bg-slate-900/90 text-slate-100 border-slate-700/80" : "bg-emerald-950/95 text-emerald-100 border-emerald-600/80 dark:bg-emerald-900/90"}`,
 				children: [
@@ -32590,4 +32598,4 @@ function ToastProvider({ children }) {
 function useToast() {
 	return (0, import_react.useContext)(ToastContext);
 }
-export { getLastSignInError as A, sendTestNotification as C, AuthProvider as D, triggerHaptic as E, require_react_dom as M, require_react as N, useAuth as O, scheduleWeeklyServiceReminders as S, LocalNotifications as T, changeExactAlarmSetting as _, CircleCheck as a, registerNotificationNavigation as b, DEFAULT_LAYOUT_CONFIG as c, authenticateWithBiometrics as d, NativeBiometric as f, isApiConfigured as g, getApiBaseUrl as h, X as i, getLoginErrorHint as j, require_jsx_runtime as k, DataProvider as l, fetchWithAuth as m, dispatchToast as n, CircleAlert as o, apiUrl as p, useToast as r, createLucideIcon as s, ToastProvider as t, useData as u, checkExactAlarmSetting as v, setupNotificationListeners as w, requestNotificationPermission as x, checkNotificationPermission as y };
+export { clearLastSignInError as A, sendTestNotification as C, AuthProvider as D, triggerHaptic as E, getLoginErrorHint as M, require_react_dom as N, useAuth as O, require_react as P, scheduleWeeklyServiceReminders as S, LocalNotifications as T, changeExactAlarmSetting as _, CircleCheck as a, registerNotificationNavigation as b, DEFAULT_LAYOUT_CONFIG as c, authenticateWithBiometrics as d, NativeBiometric as f, isApiConfigured as g, getApiBaseUrl as h, X as i, getLastSignInError as j, require_jsx_runtime as k, DataProvider as l, fetchWithAuth as m, dispatchToast as n, CircleAlert as o, apiUrl as p, useToast as r, createLucideIcon as s, ToastProvider as t, useData as u, checkExactAlarmSetting as v, setupNotificationListeners as w, requestNotificationPermission as x, checkNotificationPermission as y };

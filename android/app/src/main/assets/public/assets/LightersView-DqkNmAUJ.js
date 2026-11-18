@@ -1,6 +1,6 @@
 import { r as __toESM } from "./rolldown-runtime-SbdDWaPq.js";
-import { N as require_react, k as require_jsx_runtime, r as useToast, u as useData } from "./ToastContext-BzzTZx7Q.js";
-import { L as Flame, O as Plus, _ as Trash2, a as TypedVerificationModal, f as formatDisplayDate, h as TriangleAlert, k as Pen, q as Check } from "./index-bMn696Kg.js";
+import { P as require_react, k as require_jsx_runtime, r as useToast, u as useData } from "./ToastContext-tojQj_6s.js";
+import { L as Flame, O as Plus, _ as Trash2, a as TypedVerificationModal, f as formatDisplayDate, h as TriangleAlert, k as Pen, q as Check } from "./index-xbW40MLs.js";
 // src/components/views/LightersView.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_jsx_runtime = require_jsx_runtime();
@@ -246,9 +246,9 @@ function LightersView() {
 				})
 			}),
 			editingLighter && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150",
+				className: "fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/60 backdrop-blur-xs animate-in fade-in duration-150",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4",
+					className: "w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {

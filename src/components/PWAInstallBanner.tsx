@@ -40,7 +40,7 @@ export function PWAInstallBanner() {
   };
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 max-w-md mx-auto z-40 p-3 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-3 duration-200">
+    <div className="fixed safe-pwa-bottom left-4 right-4 max-w-md mx-auto z-40 p-3 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-3 duration-200">
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
           <Download className="w-4 h-4" />

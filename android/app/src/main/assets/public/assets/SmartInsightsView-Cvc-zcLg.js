@@ -1,7 +1,7 @@
 import { r as __toESM } from "./rolldown-runtime-SbdDWaPq.js";
-import { N as require_react, g as isApiConfigured, i as X, k as require_jsx_runtime, m as fetchWithAuth, r as useToast, s as createLucideIcon, u as useData } from "./ToastContext-BzzTZx7Q.js";
-import { n as ArrowLeft, t as Share2 } from "./share-2-CmdGEPPn.js";
-import { B as Download, G as ChevronRight, J as Calendar, L as Flame, P as Layers, W as Clock, b as Sparkles, f as formatDisplayDate, g as TrendingUp, h as TriangleAlert, n as shareText, t as saveAndShareFile } from "./index-bMn696Kg.js";
+import { P as require_react, g as isApiConfigured, i as X, k as require_jsx_runtime, m as fetchWithAuth, r as useToast, s as createLucideIcon, u as useData } from "./ToastContext-tojQj_6s.js";
+import { n as ArrowLeft, t as Share2 } from "./share-2-CE_C12V6.js";
+import { B as Download, G as ChevronRight, J as Calendar, L as Flame, P as Layers, W as Clock, b as Sparkles, f as formatDisplayDate, g as TrendingUp, h as TriangleAlert, n as shareText, t as saveAndShareFile } from "./index-xbW40MLs.js";
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -268,9 +268,9 @@ function MonthlyReportCardModal({ isOpen, onClose }) {
 		});
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150",
+		className: "fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/75 backdrop-blur-sm animate-in fade-in duration-150",
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl p-5 space-y-4 max-h-[92vh] overflow-y-auto",
+			className: "w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex items-center justify-between pb-2 border-b border-slate-800",
@@ -837,7 +837,7 @@ function SmartInsightsView({ onBack, onNavigateSettings }) {
 				})]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "sticky top-16 z-30 py-2 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/60 space-y-2",
+				className: "sticky safe-sticky-subbar z-30 py-2 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/60 space-y-2",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-slate-200/80 dark:bg-slate-900/90 border border-slate-300/60 dark:border-slate-800/80",
 					children: [

@@ -1,9 +1,9 @@
 import { r as __toESM } from "./rolldown-runtime-SbdDWaPq.js";
-import { C as sendTestNotification, N as require_react, O as useAuth, S as scheduleWeeklyServiceReminders, _ as changeExactAlarmSetting, d as authenticateWithBiometrics, g as isApiConfigured, k as require_jsx_runtime, m as fetchWithAuth, o as CircleAlert, r as useToast, s as createLucideIcon, u as useData, v as checkExactAlarmSetting, x as requestNotificationPermission, y as checkNotificationPermission } from "./ToastContext-BzzTZx7Q.js";
-import { A as Moon, D as RefreshCw, F as Laptop, M as LogOut, N as Lock, R as Fingerprint, X as useTheme, b as Sparkles, c as recordFailedAttempt, l as resetFailedAttempts, o as checkLockout, q as Check, s as hashPassword, u as verifyPassword, v as Sun, w as Settings, x as Shield } from "./index-bMn696Kg.js";
-import { t as Bell } from "./bell-DCO3W_rs.js";
-import { t as Capacitor } from "./dist-Dj_BqFYQ.js";
-import { t as App } from "./esm-qXq5cLqt.js";
+import { C as sendTestNotification, O as useAuth, P as require_react, S as scheduleWeeklyServiceReminders, _ as changeExactAlarmSetting, d as authenticateWithBiometrics, g as isApiConfigured, k as require_jsx_runtime, m as fetchWithAuth, o as CircleAlert, r as useToast, s as createLucideIcon, u as useData, v as checkExactAlarmSetting, x as requestNotificationPermission, y as checkNotificationPermission } from "./ToastContext-tojQj_6s.js";
+import { A as Moon, D as RefreshCw, F as Laptop, M as LogOut, N as Lock, R as Fingerprint, X as useTheme, b as Sparkles, c as recordFailedAttempt, l as resetFailedAttempts, o as checkLockout, q as Check, s as hashPassword, u as verifyPassword, v as Sun, w as Settings, x as Shield } from "./index-xbW40MLs.js";
+import { t as Bell } from "./bell-NpoiwFuf.js";
+import { t as Capacitor } from "./dist-PuGMdi5V.js";
+import { t as App } from "./esm-82QXEBzU.js";
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -101,6 +101,23 @@ function SettingsView() {
 	};
 	(0, import_react.useEffect)(() => {
 		refreshNotificationStatus();
+		const handleFocus = () => {
+			refreshNotificationStatus();
+		};
+		window.addEventListener("focus", handleFocus);
+		let cleanupAppListener;
+		if (Capacitor.isNativePlatform()) {
+			const listener = App.addListener("appStateChange", (state) => {
+				if (state.isActive) refreshNotificationStatus();
+			});
+			cleanupAppListener = () => {
+				listener.then((l) => l.remove()).catch(() => {});
+			};
+		}
+		return () => {
+			window.removeEventListener("focus", handleFocus);
+			if (cleanupAppListener) cleanupAppListener();
+		};
 	}, []);
 	const handleRequestNotificationPermission = async () => {
 		const { status } = await requestNotificationPermission();
@@ -441,36 +458,39 @@ function SettingsView() {
 							className: "p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800 space-y-2.5",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center justify-between text-xs",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "flex items-center justify-between gap-2 text-xs",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "text-slate-600 dark:text-slate-300",
-										children: "Notification Permission"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center gap-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: `font-bold capitalize ${notifPermission === "granted" ? "text-emerald-500" : notifPermission === "denied" ? "text-rose-500" : "text-amber-500"}`,
-											children: notifPermission
-										}), notifPermission !== "granted" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: handleRequestNotificationPermission,
-											className: "px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer",
-											children: "Fix"
-										})]
+										children: "Permission: "
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `font-bold ${notifPermission === "granted" ? "text-emerald-500" : notifPermission === "denied" ? "text-rose-500" : "text-amber-500"}`,
+										children: notifPermission
+									})] }), notifPermission !== "granted" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: handleRequestNotificationPermission,
+										className: "shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer",
+										children: "Allow notifications"
 									})]
 								}),
 								!exactAlarmAllowed && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2",
+									className: "p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1.5",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center gap-1.5 min-w-0",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-3.5 h-3.5 shrink-0 text-amber-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[11px] truncate",
-											children: "Exact alarms disabled."
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5 min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-3.5 h-3.5 shrink-0 text-amber-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[11px] font-semibold",
+												children: "Exact Alarm Setting: denied"
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: handleFixExactAlarm,
+											className: "shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors cursor-pointer",
+											children: "Open alarm settings"
 										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: handleFixExactAlarm,
-										className: "shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors cursor-pointer",
-										children: "Allow"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-[11px] text-amber-700 dark:text-amber-200/90 leading-snug",
+										children: "Allow Alarms & reminders so weekly reminders arrive on time."
 									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {

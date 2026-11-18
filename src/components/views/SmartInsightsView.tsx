@@ -581,7 +581,7 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
       </div>
 
       {/* 2. Sticky Period & Lighter Filter Controls */}
-      <div className="sticky top-16 z-30 py-2 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/60 space-y-2">
+      <div className="sticky safe-sticky-subbar z-30 py-2 -mx-4 px-4 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/60 space-y-2">
         {/* Period Selector */}
         <div className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-slate-200/80 dark:bg-slate-900/90 border border-slate-300/60 dark:border-slate-800/80">
           {(

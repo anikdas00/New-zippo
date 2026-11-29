@@ -39,6 +39,8 @@ jobs:
 
       # Step 6: Build web assets and prune any attached screenshot assets
       - name: Build web assets
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://ais-pre-47osqfkrime6nk6wumkeb2-981367796718.asia-southeast1.run.app' }}
         run: |
           npm run build
           rm -rf dist/assets/aistudio
@@ -158,9 +160,52 @@ jobs:
           jq . /tmp/plugins.json
 
           jq -e 'map(.pkg) | index("@capacitor-firebase/authentication")' /tmp/plugins.json > /dev/null || (echo "::error::Missing @capacitor-firebase/authentication in Release APK!" && exit 1)
+          jq -e 'map(.pkg) | index("@capacitor/calendar")' /tmp/plugins.json > /dev/null || (echo "::error::Missing @capacitor/calendar in Release APK!" && exit 1)
           jq -e 'map(.pkg) | index("@capacitor/local-notifications")' /tmp/plugins.json > /dev/null || (echo "::error::Missing @capacitor/local-notifications in Release APK!" && exit 1)
           jq -e 'map(.pkg) | index("@capgo/capacitor-native-biometric")' /tmp/plugins.json > /dev/null || (echo "::error::Missing @capgo/capacitor-native-biometric in Release APK!" && exit 1)
           echo "Plugin check PASSED."
+
+          echo "=========================================="
+          echo "1b. VERIFYING RELEASE APK PERMISSIONS (aapt2 dump permissions)"
+          echo "=========================================="
+          PERMS=$("$AAPT2" dump permissions "$APK")
+          echo "$PERMS"
+
+          MISSING_PERMS=""
+          if ! echo "$PERMS" | grep -q 'android\.permission\.READ_CALENDAR'; then
+            echo "::error::Permission android.permission.READ_CALENDAR not found in Release APK!"
+            MISSING_PERMS=1
+          fi
+          if ! echo "$PERMS" | grep -q 'android\.permission\.WRITE_CALENDAR'; then
+            echo "::error::Permission android.permission.WRITE_CALENDAR not found in Release APK!"
+            MISSING_PERMS=1
+          fi
+
+          {
+            echo "### Release APK Verification"
+            echo ""
+            echo "**Required Plugins:** \`@capacitor/calendar\` verified in \`assets/capacitor.plugins.json\`"
+            echo ""
+            echo "**Declared Permissions (\`aapt2 dump permissions\`):**"
+            echo '```text'
+            echo "$PERMS"
+            echo '```'
+            if echo "$PERMS" | grep -q 'android\.permission\.READ_CALENDAR'; then
+              echo "- \`android.permission.READ_CALENDAR\`: present"
+            else
+              echo "- \`android.permission.READ_CALENDAR\`: MISSING"
+            fi
+            if echo "$PERMS" | grep -q 'android\.permission\.WRITE_CALENDAR'; then
+              echo "- \`android.permission.WRITE_CALENDAR\`: present"
+            else
+              echo "- \`android.permission.WRITE_CALENDAR\`: MISSING"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -n "$MISSING_PERMS" ]; then
+            exit 1
+          fi
+          echo "Calendar permissions check PASSED (READ_CALENDAR and WRITE_CALENDAR verified)."
 
           echo "=========================================="
           echo "2. VERIFYING COMPILED ANDROID RESOURCES"

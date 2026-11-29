@@ -44,6 +44,18 @@ export interface UserProfile {
   activeBottleId?: string;
   activeLighterId?: string;
   appLockEnabled?: boolean;
+  calendarSyncWeekly?: boolean;
+  calendarSyncRunOut?: boolean;
+  calendarSyncParts?: boolean;
+  calendarSyncRefills?: boolean;
+  calendarSyncAlerts?: boolean;
+  gcalCloudConnected?: boolean;
+  gcalCloudCalendarId?: string;
+  gcalCloudCalendarName?: string;
+  gcalCloudWeeklyEventId?: string;
+  gcalCloudSyncWeekly?: boolean;
+  gcalCloudSyncRefills?: boolean;
+  gcalCloudLastSyncedAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -69,6 +81,7 @@ export interface RefillRecord {
   amountMl: number;
   timestamp: string; // ISO date-time of the device
   notes?: string;
+  gcalEventId?: string;
   createdAt?: string;
   updatedAt?: string;
 }

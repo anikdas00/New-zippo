@@ -4,45 +4,149 @@ import { GoogleGenAI } from '@google/genai';
 export const FAST_MODEL = 'gemini-3.8-flash';
 export const SMART_MODEL = 'gemini-3.8-flash';
 
-// Rate Limiting: 50 requests per user per calendar day (UTC)
+// Rate Limiting:
+// - Generation endpoints: max 12 requests per 60s burst AND 50 requests per UTC calendar day per user
+// - Usage endpoint: max 30 requests per 60s burst per user (does not consume daily quota)
 interface UserRateLimitEntry {
   date: string; // YYYY-MM-DD
   count: number;
+  recentTimestamps: number[];
 }
-const userRateLimits = new Map<string, UserRateLimitEntry>();
-const DAILY_LIMIT = 50;
 
-export function checkAiRateLimit(userId: string): {
+const userRateLimits = new Map<string, UserRateLimitEntry>();
+const userUsageTimestamps = new Map<string, number[]>();
+
+export const DAILY_LIMIT = 50;
+export const BURST_LIMIT = 12;
+export const BURST_WINDOW_MS = 60_000;
+export const USAGE_BURST_LIMIT = 30;
+
+export interface AiRateLimitResult {
   allowed: boolean;
+  reason?: 'burst' | 'daily';
   used: number;
   limit: number;
   remaining: number;
+  burstUsed: number;
+  burstLimit: number;
+  burstRemaining: number;
+  retryAfterSeconds: number;
   message?: string;
-} {
-  const today = new Date().toISOString().split('T')[0];
+}
+
+function secondsUntilUtcMidnight(nowMs: number): number {
+  const now = new Date(nowMs);
+  const nextMidnight = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  return Math.max(1, Math.ceil((nextMidnight - nowMs) / 1000));
+}
+
+export function checkAiRateLimit(userId: string): AiRateLimitResult {
+  const nowMs = Date.now();
+  const today = new Date(nowMs).toISOString().split('T')[0];
   let entry = userRateLimits.get(userId);
 
   if (!entry || entry.date !== today) {
-    entry = { date: today, count: 0 };
+    entry = {
+      date: today,
+      count: 0,
+      recentTimestamps: entry ? entry.recentTimestamps.filter((ts) => nowMs - ts < BURST_WINDOW_MS) : []
+    };
     userRateLimits.set(userId, entry);
+  } else {
+    entry.recentTimestamps = entry.recentTimestamps.filter((ts) => nowMs - ts < BURST_WINDOW_MS);
   }
 
-  if (entry.count >= DAILY_LIMIT) {
+  // 1. Per-minute sliding-window burst check
+  if (entry.recentTimestamps.length >= BURST_LIMIT) {
+    const oldestTs = entry.recentTimestamps[0];
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldestTs + BURST_WINDOW_MS - nowMs) / 1000));
     return {
       allowed: false,
+      reason: 'burst',
+      used: entry.count,
+      limit: DAILY_LIMIT,
+      remaining: Math.max(0, DAILY_LIMIT - entry.count),
+      burstUsed: entry.recentTimestamps.length,
+      burstLimit: BURST_LIMIT,
+      burstRemaining: 0,
+      retryAfterSeconds,
+      message: `Too many AI requests too quickly (${BURST_LIMIT} per minute). Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'} and try again.`
+    };
+  }
+
+  // 2. Daily quota check
+  if (entry.count >= DAILY_LIMIT) {
+    const retryAfterSeconds = secondsUntilUtcMidnight(nowMs);
+    return {
+      allowed: false,
+      reason: 'daily',
       used: entry.count,
       limit: DAILY_LIMIT,
       remaining: 0,
-      message: `Daily AI request limit reached (${DAILY_LIMIT}/${DAILY_LIMIT}). Try again tomorrow.`
+      burstUsed: entry.recentTimestamps.length,
+      burstLimit: BURST_LIMIT,
+      burstRemaining: Math.max(0, BURST_LIMIT - entry.recentTimestamps.length),
+      retryAfterSeconds,
+      message: `Daily AI request limit reached (${DAILY_LIMIT}/${DAILY_LIMIT}). Your quota resets tomorrow (UTC).`
     };
   }
 
   entry.count += 1;
+  entry.recentTimestamps.push(nowMs);
   return {
     allowed: true,
     used: entry.count,
     limit: DAILY_LIMIT,
-    remaining: DAILY_LIMIT - entry.count
+    remaining: Math.max(0, DAILY_LIMIT - entry.count),
+    burstUsed: entry.recentTimestamps.length,
+    burstLimit: BURST_LIMIT,
+    burstRemaining: Math.max(0, BURST_LIMIT - entry.recentTimestamps.length),
+    retryAfterSeconds: 0
+  };
+}
+
+export function checkAiUsageRateLimit(userId: string): {
+  allowed: boolean;
+  burstUsed: number;
+  burstLimit: number;
+  burstRemaining: number;
+  retryAfterSeconds: number;
+  message?: string;
+} {
+  const nowMs = Date.now();
+  const timestamps = (userUsageTimestamps.get(userId) || []).filter(
+    (ts) => nowMs - ts < BURST_WINDOW_MS
+  );
+
+  if (timestamps.length >= USAGE_BURST_LIMIT) {
+    userUsageTimestamps.set(userId, timestamps);
+    const retryAfterSeconds = Math.max(1, Math.ceil((timestamps[0] + BURST_WINDOW_MS - nowMs) / 1000));
+    return {
+      allowed: false,
+      burstUsed: timestamps.length,
+      burstLimit: USAGE_BURST_LIMIT,
+      burstRemaining: 0,
+      retryAfterSeconds,
+      message: `Too many AI usage checks (${USAGE_BURST_LIMIT} per minute). Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'} and try again.`
+    };
+  }
+
+  timestamps.push(nowMs);
+  userUsageTimestamps.set(userId, timestamps);
+  return {
+    allowed: true,
+    burstUsed: timestamps.length,
+    burstLimit: USAGE_BURST_LIMIT,
+    burstRemaining: Math.max(0, USAGE_BURST_LIMIT - timestamps.length),
+    retryAfterSeconds: 0
   };
 }
 
@@ -151,7 +255,7 @@ Transcribe exactly what was spoken. Return only the plain transcription text, no
     }
 
     return {
-      ml: Math.max(0.5, Math.min(100, ml)),
+      ml: Math.max(1, Math.min(130, Number(ml.toFixed(1)))),
       timestamp,
       notes: input ? `Voice/Quick: ${input.slice(0, 80)}` : '',
       confidence: mlMatch ? 0.8 : 0.5,
@@ -199,7 +303,7 @@ Return strictly a JSON object with this exact schema:
     }
 
     return {
-      ml: Math.max(0.5, Math.min(100, Number(ml.toFixed(1)))),
+      ml: Math.max(1, Math.min(130, Number(ml.toFixed(1)))),
       timestamp,
       notes: parsed.notes || (rawText ? `Log: ${rawText.slice(0, 60)}` : ''),
       confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.9,

@@ -18,8 +18,11 @@ import { initCapacitorPlatform } from './utils/capacitorInit';
 import {
   registerNotificationNavigation,
   setupNotificationListeners,
-  scheduleWeeklyServiceReminders
+  scheduleWeeklyServiceReminders,
+  consumeInitialNotificationOpenView,
+  checkNotificationPermission
 } from './utils/notifications';
+import { NotificationPermissionModal } from './components/NotificationPermissionModal';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // Lazy-load heavier views for instant startup and optimal memory
@@ -57,6 +60,10 @@ function MainApp() {
   const [showWelcome, setShowWelcome] = useState(false);
   const [openLogFromWelcome, setOpenLogFromWelcome] = useState(false);
   const [isShortcutLogRefillOpen, setIsShortcutLogRefillOpen] = useState(false);
+  const [notifRationaleModal, setNotifRationaleModal] = useState<{
+    isOpen: boolean;
+    status: string;
+  }>({ isOpen: false, status: 'prompt' });
 
   // Sync native Android status bar, splash screen, and theme
   useEffect(() => {
@@ -68,15 +75,26 @@ function MainApp() {
     registerNotificationNavigation(() => {
       handleNavigate('service');
     });
-    const cleanupListeners = setupNotificationListeners();
+    const cleanupListeners = setupNotificationListeners({
+      onOpen: () => {
+        handleNavigate('service');
+      }
+    });
+
+    consumeInitialNotificationOpenView().then((view) => {
+      if (view === 'service') {
+        handleNavigate('service');
+      }
+    });
 
     registerLogRefillTrigger(() => {
       setIsShortcutLogRefillOpen(true);
     });
-    initDeepLinkListener();
+    const cleanupDeepLinks = initDeepLinkListener();
 
     return () => {
       cleanupListeners();
+      cleanupDeepLinks();
     };
   }, []);
 
@@ -118,6 +136,25 @@ function MainApp() {
       }
     }
   }, [user, profile, bottles.length]);
+
+  // Show POST_NOTIFICATIONS explanation screen once on Android 13-15 after onboarding
+  useEffect(() => {
+    if (!user || !profile || showWelcome) return;
+    if (!Capacitor.isNativePlatform()) return;
+    if (profile.weeklyServiceEnabled === false) return;
+    if (profile.setupCompleted !== true && bottles.length === 0) return;
+
+    const seenKey = `zippo_notif_rationale_seen_${user.uid}`;
+    try {
+      if (localStorage.getItem(seenKey) === '1') return;
+    } catch {}
+
+    checkNotificationPermission().then(({ granted, status }) => {
+      if (!granted && (status === 'prompt' || status === 'prompt-with-rationale')) {
+        setNotifRationaleModal({ isOpen: true, status });
+      }
+    });
+  }, [user?.uid, profile?.setupCompleted, profile?.weeklyServiceEnabled, bottles.length, showWelcome]);
 
   // Handle Android back button & browser popstate navigation
   // Requirement: "The Android back button/gesture closes the dropdown or dialog first, then goes from a sub-page back to Home, and only then exits the app."
@@ -261,8 +298,8 @@ function MainApp() {
         />
       )}
 
-      {/* Direct Log Refill from Deep Link Shortcut (zippo://log-refill) */}
-      {isShortcutLogRefillOpen && (
+      {/* Direct Log Refill from Deep Link Shortcut (zippo://log-refill) — opens confirmation modal only */}
+      {Boolean(user) && isShortcutLogRefillOpen && (
         <LogRefillModal
           isOpen={true}
           onClose={() => setIsShortcutLogRefillOpen(false)}
@@ -274,6 +311,31 @@ function MainApp() {
 
       {/* Material 3 Bottom Navigation Bar */}
       <M3NavigationBar activeView={activeView} onNavigate={handleNavigate} />
+
+      {/* Pre-Permission Notification Rationale Screen */}
+      <NotificationPermissionModal
+        isOpen={notifRationaleModal.isOpen}
+        permissionStatus={notifRationaleModal.status}
+        onResult={(granted) => {
+          if (user) {
+            try {
+              localStorage.setItem(`zippo_notif_rationale_seen_${user.uid}`, '1');
+            } catch {}
+          }
+          setNotifRationaleModal({ isOpen: false, status: granted ? 'granted' : 'denied' });
+          if (granted && profile) {
+            scheduleWeeklyServiceReminders(profile);
+          }
+        }}
+        onClose={() => {
+          if (user) {
+            try {
+              localStorage.setItem(`zippo_notif_rationale_seen_${user.uid}`, '1');
+            } catch {}
+          }
+          setNotifRationaleModal((prev) => ({ ...prev, isOpen: false }));
+        }}
+      />
 
       {/* PWA Home Screen Install Banner */}
       <PWAInstallBanner />

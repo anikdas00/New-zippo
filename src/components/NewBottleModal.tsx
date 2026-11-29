@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Cylinder, AlertCircle, Camera, Loader2, Sparkles, Check } from 'lucide-react';
+import { Cylinder, AlertCircle, Camera, Loader2, Check } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { TypedVerificationModal } from './TypedVerificationModal';
 import { compressImageToJpeg } from '../utils/imageCompressor';
-import { fetchWithAuth } from '../utils/api';
+import { fetchWithAuth, useAiOfflineStatus } from '../utils/api';
 import { useToast } from '../context/ToastContext';
 
 interface NewBottleModalProps {
@@ -16,6 +16,7 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
   const { showToast } = useToast();
 
   const isAiEnabled = profile?.aiEnabled !== false;
+  const aiOffline = useAiOfflineStatus();
 
   // Determine previous bottle and minimum start date
   const latestBottle = bottles.length > 0 ? bottles[0] : null;
@@ -82,7 +83,9 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Failed to scan image');
+        const apiErr: any = new Error(err.error || 'Failed to scan image');
+        apiErr.status = res.status;
+        throw apiErr;
       }
 
       const data = await res.json();
@@ -93,7 +96,11 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
 
       showToast(`Scanned label: ${data.brand || 'Bottle'} ${data.sizeMl || 130} ML`, 'success');
     } catch (err: any) {
-      showToast(err.message || 'Could not detect label. Please fill in details manually.', 'error');
+      if (err?.status === 429) {
+        showToast(err.message || 'AI rate limit reached. Please try again later.', 'error');
+      } else {
+        showToast('AI is offline. Please fill in details manually.', 'info');
+      }
     } finally {
       setIsScanning(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -160,7 +167,7 @@ export function NewBottleModal({ isOpen, onClose }: NewBottleModalProps) {
           </div>
 
           {/* Scan Label or Receipt Button */}
-          {isAiEnabled && (
+          {isAiEnabled && !aiOffline && (
             <div>
               <input
                 ref={fileInputRef}

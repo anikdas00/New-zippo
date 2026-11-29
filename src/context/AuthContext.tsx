@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { auth, signInWithGoogleUniversal, signOutUser } from '../firebase';
-import { saveLastSignInError, clearLastSignInError } from '../utils/authErrorHints';
+import { saveLastSignInError, clearLastSignInError, isGoogleCode10Error } from '../utils/authErrorHints';
+import { clearGoogleCalendarSession } from '../utils/googleCalendarApi';
 
 interface AuthContextType {
   user: User | null;
@@ -30,6 +31,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(
       auth,
       (currentUser) => {
+        if (!currentUser) {
+          clearGoogleCalendarSession();
+        }
         setUser(currentUser);
         setLoading(false);
       },
@@ -49,8 +53,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearLastSignInError();
     } catch (err: any) {
       console.error('Google Sign-In Error:', err);
-      const code = err?.code || (err?.message?.includes('code 10') ? '10' : 'auth/unknown');
       const message = err?.message || 'Unable to complete Google Sign-in. Please try again.';
+      const rawCode = err?.code ? String(err.code) : undefined;
+      const code = isGoogleCode10Error(rawCode, message) ? '10' : rawCode || 'auth/unknown';
       saveLastSignInError(code, message);
       setAuthError({ code, message });
     }
@@ -58,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const handleSignOut = async () => {
     try {
+      clearGoogleCalendarSession();
       await signOutUser();
     } catch (err: any) {
       console.error('Sign Out Error:', err);

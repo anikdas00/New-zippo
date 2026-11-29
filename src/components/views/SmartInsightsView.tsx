@@ -15,13 +15,14 @@ import {
   CheckCircle2,
   AlertTriangle,
   ChevronRight,
-  Info
+  Info,
+  WifiOff
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { TimePeriod, FuelBottle, RefillRecord } from '../../types';
 import { formatDisplayDate, safeNumber, formatSafeNumber } from '../../utils/formatters';
-import { fetchWithAuth, isApiConfigured } from '../../utils/api';
+import { fetchWithAuth, isApiConfigured, useAiOfflineStatus } from '../../utils/api';
 import { MonthlyReportCardModal } from '../MonthlyReportCardModal';
 import { shareText } from '../../lib/exportFile';
 
@@ -44,6 +45,7 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
   const currency = profile?.currencySymbol || '৳';
   const defaultAmount = profile?.defaultRefillAmount || 9;
   const isAiEnabled = profile?.aiEnabled !== false;
+  const aiOffline = useAiOfflineStatus();
 
   // 1. Filter refills by lighter and active time period
   const now = Date.now();
@@ -259,9 +261,28 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
     return Number((totalSpentAllTime / totalBottleMlAllTime).toFixed(2));
   }, [totalBottleMlAllTime, totalSpentAllTime]);
 
+  const bottleUnitCostMap = useMemo(() => {
+    const map = new Map<string, number>();
+    bottles.forEach((b) => {
+      const cap = b.sizeMl || b.totalCapacityMl || 130;
+      const price = Number(b.price || b.pricePaid) || 0;
+      if (cap > 0 && price > 0) {
+        map.set(b.id, price / cap);
+      }
+    });
+    return map;
+  }, [bottles]);
+
   const costPerRefill = useMemo(() => {
+    if (filteredRefills.length > 0) {
+      const totalCost = filteredRefills.reduce((sum, r) => {
+        const unit = bottleUnitCostMap.get(r.bottleId) ?? costPerMl;
+        return sum + r.amountMl * unit;
+      }, 0);
+      return Number((totalCost / filteredRefills.length).toFixed(2));
+    }
     return Number((costPerMl * avgMlPerRefill).toFixed(2));
-  }, [costPerMl, avgMlPerRefill]);
+  }, [filteredRefills, bottleUnitCostMap, costPerMl, avgMlPerRefill]);
 
   const costPerDay = useMemo(() => {
     return Number((costPerMl * fuelPerDay).toFixed(2));
@@ -276,28 +297,32 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
   const prevMonthStart = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).getTime();
   const prevMonthEnd = currentMonthStart - 1;
 
-  const thisMonthFuelMl = useMemo(() => {
-    return refills
-      .filter((r) => new Date(r.timestamp).getTime() >= currentMonthStart)
-      .reduce((sum, r) => sum + r.amountMl, 0);
-  }, [refills, currentMonthStart]);
-
-  const lastMonthFuelMl = useMemo(() => {
-    return refills
-      .filter((r) => {
-        const t = new Date(r.timestamp).getTime();
-        return t >= prevMonthStart && t <= prevMonthEnd;
-      })
-      .reduce((sum, r) => sum + r.amountMl, 0);
-  }, [refills, prevMonthStart, prevMonthEnd]);
-
   const thisMonthSpent = useMemo(() => {
-    return Number((thisMonthFuelMl * costPerMl).toFixed(2));
-  }, [thisMonthFuelMl, costPerMl]);
+    return Number(
+      refills
+        .filter((r) => new Date(r.timestamp).getTime() >= currentMonthStart)
+        .reduce((sum, r) => {
+          const unit = bottleUnitCostMap.get(r.bottleId) ?? costPerMl;
+          return sum + r.amountMl * unit;
+        }, 0)
+        .toFixed(2)
+    );
+  }, [refills, currentMonthStart, bottleUnitCostMap, costPerMl]);
 
   const lastMonthSpent = useMemo(() => {
-    return Number((lastMonthFuelMl * costPerMl).toFixed(2));
-  }, [lastMonthFuelMl, costPerMl]);
+    return Number(
+      refills
+        .filter((r) => {
+          const t = new Date(r.timestamp).getTime();
+          return t >= prevMonthStart && t <= prevMonthEnd;
+        })
+        .reduce((sum, r) => {
+          const unit = bottleUnitCostMap.get(r.bottleId) ?? costPerMl;
+          return sum + r.amountMl * unit;
+        }, 0)
+        .toFixed(2)
+    );
+  }, [refills, prevMonthStart, prevMonthEnd, bottleUnitCostMap, costPerMl]);
 
   const monthSpentDeltaPct = useMemo(() => {
     if (lastMonthSpent <= 0) return thisMonthSpent > 0 ? 100 : 0;
@@ -399,7 +424,7 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
 
   // AI Highlights generation
   useEffect(() => {
-    if (!isAiEnabled) return;
+    if (!isAiEnabled || aiOffline) return;
     let isCancelled = false;
 
     const fetchHighlights = async () => {
@@ -477,7 +502,7 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
     return () => {
       isCancelled = true;
     };
-  }, [isAiEnabled, period, refills.length, activeRemainingMl, defaultAmount]);
+  }, [isAiEnabled, aiOffline, period, refills.length, activeRemainingMl, defaultAmount]);
 
   // Handle Share button (Cross-platform Share helper)
   const handleShare = async () => {
@@ -649,8 +674,15 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
         )}
       </div>
 
-      {/* 3. AI Highlights (Top section) */}
-      {isAiEnabled && (
+      {/* 3. AI Highlights (hidden when AI is offline) */}
+      {isAiEnabled && aiOffline && (
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300">
+          <WifiOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+          <span>AI is offline — analytics charts and averages below remain up to date.</span>
+        </div>
+      )}
+
+      {isAiEnabled && !aiOffline && (
         <div className="rounded-3xl p-4 bg-gradient-to-br from-amber-500/10 via-orange-500/5 to-transparent border border-amber-500/30 shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
@@ -678,11 +710,9 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
               <p className="text-xs text-slate-500 dark:text-slate-400 italic">
                 {loadingAi
                   ? 'Calculating insights for selected timeframe...'
-                  : !isApiConfigured()
-                  ? 'AI needs an internet connection.'
                   : refills.length < 2
                   ? 'Log 2+ refills to generate tailored fuel intelligence.'
-                  : 'AI needs an internet connection.'}
+                  : 'Calculating insights for selected timeframe...'}
               </p>
             )}
           </div>
@@ -786,42 +816,39 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
 
         {/* SECTION B: Cost Metrics */}
         <div className="rounded-3xl p-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-3">
-          <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-            <DollarSign className="w-4 h-4 text-emerald-500" />
-            <h2 className="text-xs font-bold uppercase tracking-wider">B. Cost & Efficiency</h2>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+              <DollarSign className="w-4 h-4 text-emerald-500" />
+              <h2 className="text-xs font-bold uppercase tracking-wider">B. Cost & Efficiency</h2>
+            </div>
+            <span className="text-[10px] font-mono font-semibold text-slate-400">
+              {bottles.length} bottle{bottles.length === 1 ? '' : 's'} · {currency}{totalSpentAllTime.toFixed(0)} spent
+            </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <div className="p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/20">
               <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase">Cost per ML</span>
-              <p className="text-base font-black font-mono text-slate-900 dark:text-white mt-0.5">
-                {currency}{costPerMl} <span className="text-xs font-normal text-slate-400">/ ML</span>
+              <p className="text-base font-black font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                {currency}{costPerMl.toFixed(2)} <span className="text-xs font-normal text-slate-400">/ ML</span>
               </p>
-              <p className="text-[10px] text-slate-400 mt-1">Based on bottle canister purchases</p>
+              <p className="text-[10px] text-slate-400 mt-1">From bottle price</p>
             </div>
 
             <div className="p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/20">
               <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase">Cost per Refill</span>
-              <p className="text-base font-black font-mono text-slate-900 dark:text-white mt-0.5">
-                {currency}{costPerRefill}
+              <p className="text-base font-black font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                {currency}{costPerRefill.toFixed(2)}
               </p>
-              <p className="text-[10px] text-slate-400 mt-1">~{avgMlPerRefill} ML standard draw</p>
+              <p className="text-[10px] text-slate-400 mt-1">~{avgMlPerRefill} ML avg fill</p>
             </div>
 
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
-              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">Cost per Day</span>
-              <p className="text-base font-black font-mono text-slate-900 dark:text-white mt-0.5">
-                {currency}{costPerDay}
+            <div className="col-span-2 sm:col-span-1 p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/20">
+              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase">Cost per Month</span>
+              <p className="text-base font-black font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                {currency}{costPerMonth.toFixed(2)} <span className="text-xs font-normal text-slate-400">/ mo</span>
               </p>
-              <p className="text-[10px] text-slate-400 mt-1">{currency}{costPerMonth} / month</p>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
-              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">Total Spent</span>
-              <p className="text-base font-black font-mono text-slate-900 dark:text-white mt-0.5">
-                {currency}{totalSpentAllTime.toFixed(0)}
-              </p>
-              <p className="text-[10px] text-slate-400 mt-1">Across {bottles.length} bottle{bottles.length === 1 ? '' : 's'}</p>
+              <p className="text-[10px] text-slate-400 mt-1">{currency}{costPerDay.toFixed(2)} / day avg</p>
             </div>
           </div>
 
@@ -831,8 +858,8 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 This Month vs Last Month
               </span>
-              <p className="text-xs font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                {currency}{thisMonthSpent} <span className="text-[10px] font-normal text-slate-400">vs {currency}{lastMonthSpent}</span>
+              <p className="text-xs font-mono tabular-nums font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                {currency}{thisMonthSpent.toFixed(2)} <span className="text-[10px] font-normal text-slate-400">vs {currency}{lastMonthSpent.toFixed(2)}</span>
               </p>
             </div>
             <div className="flex items-center gap-1 text-xs font-bold">

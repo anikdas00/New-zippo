@@ -41,7 +41,8 @@ import {
   History,
   Columns,
   Square,
-  ChevronDown
+  ChevronDown,
+  WifiOff
 } from 'lucide-react';
 import { useData, DEFAULT_LAYOUT_CONFIG } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -55,6 +56,7 @@ import { LogRefillModal } from '../LogRefillModal';
 import { SmartAlertsBanner } from '../SmartAlertsBanner';
 import { CardMotion } from '../ui/CardMotion';
 import { triggerHaptic } from '../../utils/haptics';
+import { useAiOfflineStatus } from '../../utils/api';
 import { ActiveView, LayoutItemConfig } from '../../types';
 
 interface HomeViewProps {
@@ -278,6 +280,8 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
     setActiveLighter
   } = useData();
   const { showToast } = useToast();
+  const aiOffline = useAiOfflineStatus();
+  const isAiEnabled = profile?.aiEnabled !== false;
 
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isLighterPickerOpen, setIsLighterPickerOpen] = useState(false);
@@ -526,6 +530,7 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
         );
 
       case 'daily-tip':
+        if (!isAiEnabled || aiOffline) return null;
         return (
           <CardMotion key="daily-tip" index={itemIndex} className="col-span-2">
             <DailyTipCard />
@@ -699,6 +704,13 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
   return (
     <div className="pb-16 animate-in fade-in duration-200 space-y-3.5">
       <SmartAlertsBanner />
+
+      {isAiEnabled && aiOffline && (
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300">
+          <WifiOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+          <span>AI is offline — fuel tracking continues normally.</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3.5">
         {localLayout.map((item) => renderItemContent(item))}

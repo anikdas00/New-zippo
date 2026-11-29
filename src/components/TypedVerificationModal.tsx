@@ -17,6 +17,7 @@ interface TypedVerificationModalProps {
   confirmLabel?: string;
   children?: React.ReactNode;
   isLoading?: boolean;
+  suppressSuccessToast?: boolean;
 }
 
 export function TypedVerificationModal({
@@ -31,6 +32,7 @@ export function TypedVerificationModal({
   confirmLabel,
   children,
   isLoading = false,
+  suppressSuccessToast = false,
 }: TypedVerificationModalProps) {
   const { profile } = useData();
   const { showToast } = useToast();
@@ -144,8 +146,10 @@ export function TypedVerificationModal({
     setSubmitting(true);
     try {
       await onConfirm();
-      const defaultToast = actionType === 'delete' ? 'Refill deleted' : 'Refill added';
-      showToast(toastMessage || defaultToast, 'success');
+      if (!suppressSuccessToast) {
+        const defaultToast = actionType === 'delete' ? 'Refill deleted' : 'Refill added';
+        showToast(toastMessage || defaultToast, 'success');
+      }
       onClose();
     } catch (err: any) {
       console.error('Confirmation action error:', err);

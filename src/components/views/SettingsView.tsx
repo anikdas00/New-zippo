@@ -18,7 +18,9 @@ import {
   RefreshCw,
   AlertCircle,
   Server,
-  Fingerprint
+  Fingerprint,
+  ChevronDown,
+  WifiOff
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
@@ -30,21 +32,33 @@ import { hashPassword, verifyPassword, checkLockout, recordFailedAttempt, resetF
 import { useToast } from '../../context/ToastContext';
 import {
   checkNotificationPermission,
-  requestNotificationPermission,
   checkExactAlarmSetting,
   changeExactAlarmSetting,
   sendTestNotification,
   scheduleWeeklyServiceReminders
 } from '../../utils/notifications';
-import { fetchWithAuth, isApiConfigured } from '../../utils/api';
+import { NotificationPermissionModal } from '../NotificationPermissionModal';
+import {
+  API_BASE_URL,
+  fetchWithAuth,
+  getApiBaseUrl,
+  getCustomServerUrl,
+  isApiConfigured,
+  saveCustomServerUrl,
+  testApiHealth,
+  useAiOfflineStatus
+} from '../../utils/api';
 import { authenticateWithBiometrics } from '../../utils/appLock';
+import { GoogleCalendarCard } from '../GoogleCalendarCard';
+import { CalendarConfirmModal } from '../CalendarConfirmModal';
+import { hasGoogleCalendarToken, markGoogleCalendarTokenExpired } from '../../utils/googleCalendarApi';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function SettingsView() {
   const { signOut, user, signInWithGoogle } = useAuth();
   const { theme, setTheme } = useTheme();
-  const { profile, updateProfileSettings } = useData();
+  const { profile, updateProfileSettings, syncCloudGoogleCalendar } = useData();
   const { showToast } = useToast();
 
   // Settings form states
@@ -90,6 +104,8 @@ export function SettingsView() {
   const [notifPermission, setNotifPermission] = useState<string>('default');
   const [exactAlarmAllowed, setExactAlarmAllowed] = useState<boolean>(true);
   const [testNotificationSent, setTestNotificationSent] = useState(false);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
+  const [pendingNotifAction, setPendingNotifAction] = useState<'none' | 'test'>('none');
   const [appLockEnabled, setAppLockEnabled] = useState<boolean>(profile?.appLockEnabled ?? false);
 
   const handleToggleAppLock = async () => {
@@ -106,7 +122,8 @@ export function SettingsView() {
     }
   };
 
-  // AI settings
+  // AI settings & advanced server override
+  const aiOffline = useAiOfflineStatus();
   const [aiEnabled, setAiEnabled] = useState<boolean>(
     profile?.aiEnabled ?? true
   );
@@ -115,6 +132,14 @@ export function SettingsView() {
     limit: 50,
     remaining: 50
   });
+
+  const [customServerUrl, setCustomServerUrl] = useState<string>(() => getCustomServerUrl());
+  const [isAdvancedServerOpen, setIsAdvancedServerOpen] = useState<boolean>(() => Boolean(getCustomServerUrl()));
+  const [testingServerConnection, setTestingServerConnection] = useState<boolean>(false);
+  const [serverTestFeedback, setServerTestFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     if (isApiConfigured()) {
@@ -130,12 +155,32 @@ export function SettingsView() {
         })
         .catch(() => {});
     }
-  }, []);
+  }, [customServerUrl]);
 
-  // Advanced Server URL override
-  const [customServerUrl, setCustomServerUrl] = useState<string>(() => {
-    return (typeof window !== 'undefined' && localStorage.getItem('zippo_custom_server_url')) || '';
-  });
+  const handleTestServerConnection = async () => {
+    setTestingServerConnection(true);
+    setServerTestFeedback(null);
+    const trimmed = customServerUrl.trim();
+    const res = await testApiHealth(trimmed || undefined);
+    if (res.ok) {
+      const msg = `Connected (${res.durationMs}ms)`;
+      setServerTestFeedback({ ok: true, message: msg });
+      showToast(`Server reachable (${res.durationMs}ms)`, 'success');
+    } else {
+      const msg = res.error || 'Connection failed';
+      setServerTestFeedback({ ok: false, message: msg });
+      showToast(`Server unreachable: ${msg}`, 'error');
+    }
+    setTestingServerConnection(false);
+  };
+
+  const handleApplyCustomServerUrl = () => {
+    const trimmed = customServerUrl.trim().replace(/\/+$/, '');
+    setCustomServerUrl(trimmed);
+    saveCustomServerUrl(trimmed);
+    setServerTestFeedback(null);
+    showToast(trimmed ? 'Custom server URL applied.' : 'Reverted to default server URL.', 'success');
+  };
 
   // Change Password Modal/State
   const [isChangingPassword, setIsChangingPassword] = useState(false);
@@ -187,10 +232,74 @@ export function SettingsView() {
     };
   }, []);
 
-  const handleRequestNotificationPermission = async () => {
-    const { status } = await requestNotificationPermission();
+  const handleRequestNotificationPermission = () => {
+    setPendingNotifAction('none');
+    setNotifModalOpen(true);
+  };
+
+  const handleToggleServiceEnabled = async () => {
+    const next = !serviceEnabled;
+    setServiceEnabled(next);
+    if (next && Capacitor.isNativePlatform()) {
+      const { granted, status } = await checkNotificationPermission();
+      setNotifPermission(status);
+      if (!granted) {
+        setPendingNotifAction('none');
+        setNotifModalOpen(true);
+      }
+    }
+  };
+
+  const handleFixExactAlarm = async () => {
+    const allowedAfter = await changeExactAlarmSetting();
+    setExactAlarmAllowed(allowedAfter);
+    const recheck = async () => {
+      const allowed = await checkExactAlarmSetting();
+      setExactAlarmAllowed(allowed);
+      if (allowed) {
+        await scheduleWeeklyServiceReminders({
+          ...profile,
+          weeklyServiceEnabled: serviceEnabled,
+          weeklyServiceDay: serviceDay,
+          weeklyServiceTime: serviceTime,
+          remindersCount
+        });
+      }
+    };
+    setTimeout(recheck, 1500);
+  };
+
+  const dispatchTestNotificationNow = async () => {
+    setTestNotificationSent(true);
+    const res = await sendTestNotification();
+    setExactAlarmAllowed(res.exactAllowed);
+    showToast(
+      res.usedInexactFallback
+        ? 'Test notification scheduled (using inexact fallback timer).'
+        : 'Test notification scheduled for 3 seconds!',
+      'success'
+    );
+    setTimeout(() => setTestNotificationSent(false), 3000);
+  };
+
+  const handleSendTestNotification = async () => {
+    const { granted, status } = await checkNotificationPermission();
     setNotifPermission(status);
-    if (status === 'granted') {
+    if (!granted) {
+      setPendingNotifAction('test');
+      setNotifModalOpen(true);
+      return;
+    }
+    await dispatchTestNotificationNow();
+  };
+
+  const handleNotifModalResult = async (granted: boolean, status: string) => {
+    setNotifPermission(status);
+    setNotifModalOpen(false);
+    const followUp = pendingNotifAction;
+    setPendingNotifAction('none');
+
+    if (granted) {
       showToast('Notification permission granted!', 'success');
       await scheduleWeeklyServiceReminders({
         ...profile,
@@ -199,34 +308,33 @@ export function SettingsView() {
         weeklyServiceTime: serviceTime,
         remindersCount
       });
+      if (followUp === 'test') {
+        await dispatchTestNotificationNow();
+      }
     } else {
-      showToast('Permission not granted. Please check system settings.', 'error');
+      showToast('Notification permission was not granted.', 'error');
     }
   };
 
-  const handleFixExactAlarm = async () => {
-    await changeExactAlarmSetting();
-    setTimeout(async () => {
-      const allowed = await checkExactAlarmSetting();
-      setExactAlarmAllowed(allowed);
-    }, 2000);
-  };
-
-  const handleSendTestNotification = async () => {
-    setTestNotificationSent(true);
-    await sendTestNotification();
-    showToast('Test reminder dispatched in a few seconds!');
-    setTimeout(() => setTestNotificationSent(false), 3000);
-  };
+  const [pendingWeeklyCalendarSync, setPendingWeeklyCalendarSync] = useState<{
+    enabled: boolean;
+    day: number;
+    time: string;
+  } | null>(null);
+  const [updatingWeeklyCalendar, setUpdatingWeeklyCalendar] = useState(false);
 
   const handleSaveAll = async () => {
-    const parsedAmount = Math.max(0.5, parseFloat(defaultAmount) || 9);
-    const parsedBudget = monthlyBudget ? parseFloat(monthlyBudget) : undefined;
+    const prevWeeklyEnabled = profile?.weeklyServiceEnabled ?? true;
+    const prevWeeklyDay = profile?.weeklyServiceDay ?? 6;
+    const prevWeeklyTime = profile?.weeklyServiceTime ?? '10:00';
+
+    const parsedAmount = Math.min(130, Math.max(1, parseFloat(defaultAmount) || 9));
+    const parsedBudget = monthlyBudget ? parseFloat(monthlyBudget) : null;
 
     await updateProfileSettings({
       defaultRefillAmount: parsedAmount,
       currencySymbol: currencySymbol.trim() || '৳',
-      monthlyBudget: parsedBudget,
+      ...(parsedBudget !== null && Number.isFinite(parsedBudget) ? { monthlyBudget: parsedBudget } : {}),
       motionEnabled,
       weeklyServiceEnabled: serviceEnabled,
       weeklyServiceDay: serviceDay,
@@ -242,17 +350,60 @@ export function SettingsView() {
       remindersCount
     });
 
-    if (typeof window !== 'undefined') {
-      if (customServerUrl.trim()) {
-        localStorage.setItem('zippo_custom_server_url', customServerUrl.trim());
-      } else {
-        localStorage.removeItem('zippo_custom_server_url');
-      }
-    }
+    saveCustomServerUrl(customServerUrl);
 
     setSavedStatus(true);
     showToast('Settings saved to cloud!', 'success');
     setTimeout(() => setSavedStatus(false), 2000);
+
+    const weeklyChanged =
+      serviceEnabled !== prevWeeklyEnabled ||
+      serviceDay !== prevWeeklyDay ||
+      serviceTime !== prevWeeklyTime;
+
+    if (
+      weeklyChanged &&
+      profile?.gcalCloudConnected &&
+      (profile?.gcalCloudSyncWeekly ?? true)
+    ) {
+      if (hasGoogleCalendarToken()) {
+        setPendingWeeklyCalendarSync({
+          enabled: serviceEnabled,
+          day: serviceDay,
+          time: serviceTime
+        });
+      } else {
+        markGoogleCalendarTokenExpired();
+        showToast(
+          'Settings saved. Reconnect Google Calendar to update your weekly event.',
+          'info'
+        );
+      }
+    }
+  };
+
+  const handleConfirmWeeklyCalendarSync = async () => {
+    if (!pendingWeeklyCalendarSync) return;
+    setUpdatingWeeklyCalendar(true);
+    try {
+      await syncCloudGoogleCalendar({
+        overrideWeeklyEnabled: pendingWeeklyCalendarSync.enabled,
+        overrideWeeklyDay: pendingWeeklyCalendarSync.day,
+        overrideWeeklyTime: pendingWeeklyCalendarSync.time
+      });
+      setPendingWeeklyCalendarSync(null);
+      showToast(
+        pendingWeeklyCalendarSync.enabled
+          ? 'Updated weekly servicing event in Google Calendar!'
+          : 'Removed weekly servicing event from Google Calendar.',
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to update Google Calendar event.', 'error');
+      setPendingWeeklyCalendarSync(null);
+    } finally {
+      setUpdatingWeeklyCalendar(false);
+    }
   };
 
   // Change password flow (verifies current password)
@@ -521,8 +672,8 @@ export function SettingsView() {
           </div>
           <button
             type="button"
-            onClick={() => setServiceEnabled(!serviceEnabled)}
-            className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
+            onClick={handleToggleServiceEnabled}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
               serviceEnabled ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
             }`}
           >
@@ -586,72 +737,75 @@ export function SettingsView() {
                 ))}
               </div>
             </div>
-
-            {/* Notification Permission Status, Exact Alarms & Test Button */}
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="text-slate-600 dark:text-slate-300">Permission: </span>
-                  <span className={`font-bold ${
-                    notifPermission === 'granted'
-                      ? 'text-emerald-500'
-                      : notifPermission === 'denied'
-                      ? 'text-rose-500'
-                      : 'text-amber-500'
-                  }`}>
-                    {notifPermission}
-                  </span>
-                </div>
-                {notifPermission !== 'granted' && (
-                  <button
-                    type="button"
-                    onClick={handleRequestNotificationPermission}
-                    className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer"
-                  >
-                    Allow notifications
-                  </button>
-                )}
-              </div>
-
-              {/* Exact Alarms on Android 12+ */}
-              {!exactAlarmAllowed && (
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                      <span className="text-[11px] font-semibold">Exact Alarm Setting: denied</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleFixExactAlarm}
-                      className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors cursor-pointer"
-                    >
-                      Open alarm settings
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-200/90 leading-snug">
-                    Allow Alarms &amp; reminders so weekly reminders arrive on time.
-                  </p>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={handleSendTestNotification}
-                className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-white transition-colors cursor-pointer"
-              >
-                Send Test Notification
-              </button>
-
-              {testNotificationSent && (
-                <p className="text-[11px] text-emerald-500 font-medium text-center">
-                  ✓ Test reminder dispatched!
-                </p>
-              )}
-            </div>
           </div>
         )}
+
+        {/* Notification Permission Status, Exact Alarms & Test Button (always accessible) */}
+        <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div>
+              <span className="text-slate-600 dark:text-slate-300">Permission: </span>
+              <span className={`font-bold ${
+                notifPermission === 'granted'
+                  ? 'text-emerald-500'
+                  : notifPermission === 'denied'
+                  ? 'text-rose-500'
+                  : 'text-amber-500'
+              }`}>
+                {notifPermission}
+              </span>
+            </div>
+            {notifPermission !== 'granted' && (
+              <button
+                type="button"
+                onClick={handleRequestNotificationPermission}
+                className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white transition-all shadow-xs cursor-pointer"
+              >
+                Allow notifications
+              </button>
+            )}
+          </div>
+
+          {/* Exact Alarms on Android 12+ with inexact fallback notice */}
+          {Capacitor.isNativePlatform() && !exactAlarmAllowed && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                  <span className="text-[11px] font-semibold">Exact Alarm Setting: denied (inexact fallback active)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleFixExactAlarm}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors cursor-pointer"
+                >
+                  Open alarm settings
+                </button>
+              </div>
+              <p className="text-[11px] text-amber-700 dark:text-amber-200/90 leading-snug">
+                Reminders fall back to inexact timing and may arrive a few minutes late. Allow Alarms &amp; reminders so weekly reminders arrive on time.
+              </p>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSendTestNotification}
+            className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-white transition-colors cursor-pointer"
+          >
+            Send test notification
+          </button>
+
+          {testNotificationSent && (
+            <p className="text-[11px] text-emerald-500 font-medium text-center">
+              ✓ Test reminder scheduled!
+            </p>
+          )}
+        </div>
       </div>
+
+      {/* 3b. Google Calendar Sync */}
+      <GoogleCalendarCard />
 
       {/* 4. Gemini AI Settings (Section 14) */}
       <div className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-3.5">
@@ -698,6 +852,14 @@ export function SettingsView() {
           )}
         </div>
 
+        {/* Friendly AI Offline notice */}
+        {aiEnabled && aiOffline && (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+            <WifiOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>AI is offline. Core tracking works normally.</span>
+          </div>
+        )}
+
         {/* Privacy Note per Section 14 */}
         <div className="p-3 rounded-2xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/40 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed space-y-1">
           <p>
@@ -706,6 +868,115 @@ export function SettingsView() {
           <p className="text-slate-500 dark:text-slate-400">
             Your name, email, profile photo, and password credentials are never shared.
           </p>
+        </div>
+
+        {/* Collapsible Advanced Server Override */}
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setIsAdvancedServerOpen(!isAdvancedServerOpen)}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Server className="w-3.5 h-3.5 text-slate-400" />
+              <span>Advanced: Custom server URL override</span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-slate-400 transition-transform ${
+                isAdvancedServerOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {isAdvancedServerOpen && (
+            <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200/60 dark:border-slate-800 space-y-2.5">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                Default:{' '}
+                <span className="font-mono text-slate-700 dark:text-slate-300 break-all">
+                  {Capacitor.isNativePlatform()
+                    ? API_BASE_URL || 'Not configured'
+                    : 'Relative same-origin (/api)'}
+                </span>
+              </p>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Custom server URL
+                </label>
+                <input
+                  type="url"
+                  value={customServerUrl}
+                  onChange={(e) => {
+                    setCustomServerUrl(e.target.value);
+                    setServerTestFeedback(null);
+                  }}
+                  placeholder={API_BASE_URL || 'https://your-server-url.run.app'}
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTestServerConnection}
+                  disabled={testingServerConnection}
+                  className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-slate-200 text-white dark:text-slate-900 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {testingServerConnection ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Testing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Server className="w-3.5 h-3.5" />
+                      <span>Test connection</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleApplyCustomServerUrl}
+                  className="py-2 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white transition-colors cursor-pointer"
+                >
+                  Apply
+                </button>
+
+                {customServerUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomServerUrl('');
+                      saveCustomServerUrl('');
+                      setServerTestFeedback(null);
+                      showToast('Custom server URL cleared.', 'info');
+                    }}
+                    className="py-2 px-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {serverTestFeedback && (
+                <p
+                  className={`text-[11px] font-mono font-semibold ${
+                    serverTestFeedback.ok
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {serverTestFeedback.ok ? '✓ ' : '✕ '}
+                  {serverTestFeedback.message}
+                </p>
+              )}
+
+              <p className="text-[10px] text-slate-400">
+                Active target: <span className="font-mono break-all">{getApiBaseUrl() || 'Same-origin (/api)'}</span>
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800/80">
@@ -978,6 +1249,48 @@ export function SettingsView() {
           Precision Lighter Fluid Maintenance Log
         </p>
       </div>
+
+      {/* Google Calendar Weekly Service Event Update Confirmation */}
+      <CalendarConfirmModal
+        isOpen={Boolean(pendingWeeklyCalendarSync)}
+        title={
+          pendingWeeklyCalendarSync?.enabled
+            ? 'Update Weekly Google Calendar Event?'
+            : 'Remove Weekly Google Calendar Event?'
+        }
+        description={
+          pendingWeeklyCalendarSync?.enabled
+            ? 'Your weekly servicing schedule changed. Update the recurring weekly event in your "Zippo Tracker" calendar on Google Calendar?'
+            : 'Weekly service reminders were turned off. Remove the recurring weekly servicing event from your "Zippo Tracker" calendar?'
+        }
+        details={
+          pendingWeeklyCalendarSync
+            ? [
+                pendingWeeklyCalendarSync.enabled
+                  ? `New recurring schedule: Every ${DAYS[pendingWeeklyCalendarSync.day]} at ${pendingWeeklyCalendarSync.time}`
+                  : 'Deletes the recurring weekly servicing event from Zippo Tracker'
+              ]
+            : undefined
+        }
+        confirmLabel={
+          pendingWeeklyCalendarSync?.enabled ? 'Update Calendar' : 'Remove Event'
+        }
+        cancelLabel="Skip"
+        destructive={!pendingWeeklyCalendarSync?.enabled}
+        loading={updatingWeeklyCalendar}
+        onConfirm={handleConfirmWeeklyCalendarSync}
+        onCancel={() => setPendingWeeklyCalendarSync(null)}
+      />
+
+      <NotificationPermissionModal
+        isOpen={notifModalOpen}
+        permissionStatus={notifPermission}
+        onResult={handleNotifModalResult}
+        onClose={() => {
+          setPendingNotifAction('none');
+          setNotifModalOpen(false);
+        }}
+      />
     </div>
   );
 }

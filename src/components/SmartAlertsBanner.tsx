@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { AlertTriangle, Clock, Flame, X, Sparkles } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { formatDisplayDate } from '../utils/formatters';
-import { fetchWithAuth, isApiConfigured } from '../utils/api';
+import { fetchWithAuth, isApiConfigured, useAiOfflineStatus } from '../utils/api';
 
 interface AlertItem {
   id: string;
@@ -27,35 +27,45 @@ export function SmartAlertsBanner() {
   });
 
   const isAiEnabled = profile?.aiEnabled !== false;
+  const aiOffline = useAiOfflineStatus();
 
   // Compute metrics in code
   const alerts = useMemo<AlertItem[]>(() => {
     const list: AlertItem[] = [];
     const now = Date.now();
 
-    // 1. "Running low" detection
+    // 1. "Low fuel" detection (< 20 ML remaining)
     if (activeBottle) {
       const remainingMl = Math.max(0, activeBottle.currentLevelMl);
-      const sizeMl = activeBottle.sizeMl || 130;
-      const pct = (remainingMl / sizeMl) * 100;
 
-      if (remainingMl > 0 && (pct <= 15 || remainingMl <= 18)) {
-        // Estimate daily burn rate from past 30 days
-        const thirtyDaysAgo = now - 30 * 86400000;
-        const recentRefills = refills.filter((r) => new Date(r.timestamp).getTime() >= thirtyDaysAgo);
-        const totalFuelUsed = recentRefills.reduce((s, r) => s + r.amountMl, 0);
-        const dailyBurn = totalFuelUsed > 0 ? totalFuelUsed / 30 : 1.2;
-        const daysLeft = Math.max(1, Math.round(remainingMl / dailyBurn));
-        const runOutDate = formatDisplayDate(new Date(now + daysLeft * 86400000));
+      if (remainingMl < 20) {
+        if (remainingMl <= 0) {
+          list.push({
+            id: `running_low_empty_${activeBottle.id}`,
+            type: 'running_low',
+            title: 'Bottle Empty (0.0 ML Left)',
+            message: `Bottle #${activeBottle.bottleNumber || 1} has less than 20 ML left and is now empty. Start a new bottle when ready.`,
+            badge: 'Empty',
+            severity: 'warning'
+          });
+        } else {
+          // Estimate daily burn rate from past 30 days
+          const thirtyDaysAgo = now - 30 * 86400000;
+          const recentRefills = refills.filter((r) => new Date(r.timestamp).getTime() >= thirtyDaysAgo);
+          const totalFuelUsed = recentRefills.reduce((s, r) => s + r.amountMl, 0);
+          const dailyBurn = totalFuelUsed > 0 ? totalFuelUsed / 30 : 1.2;
+          const daysLeft = Math.max(1, Math.round(remainingMl / dailyBurn));
+          const runOutDate = formatDisplayDate(new Date(now + daysLeft * 86400000));
 
-        list.push({
-          id: `running_low_${activeBottle.id}`,
-          type: 'running_low',
-          title: 'Canister Running Low',
-          message: `Only ${remainingMl.toFixed(1)} ML remaining. At your current pace, predicted run-out date is ${runOutDate}.`,
-          badge: 'Low Fuel',
-          severity: 'warning'
-        });
+          list.push({
+            id: `running_low_${activeBottle.id}`,
+            type: 'running_low',
+            title: 'Low Fuel Alert (< 20 ML)',
+            message: `Only ${remainingMl.toFixed(1)} ML remaining in Bottle #${activeBottle.bottleNumber || 1}. Predicted run-out date: ${runOutDate}.`,
+            badge: 'Under 20 ML',
+            severity: 'warning'
+          });
+        }
       }
     }
 
@@ -131,7 +141,7 @@ export function SmartAlertsBanner() {
 
   // Fetch Gemini one-line possible reasons for active alerts
   useEffect(() => {
-    if (!isAiEnabled || !alerts.length || !isApiConfigured()) return;
+    if (!isAiEnabled || aiOffline || !alerts.length || !isApiConfigured()) return;
 
     alerts.forEach(async (alert) => {
       if (reasonsMap[alert.id]) return;
@@ -153,10 +163,10 @@ export function SmartAlertsBanner() {
           }
         }
       } catch (e) {
-        // Fallback reason
+        // Fallback: hide optional AI reason while preserving math-computed alert
       }
     });
-  }, [alerts, isAiEnabled]);
+  }, [alerts, isAiEnabled, aiOffline]);
 
   const handleDismiss = (id: string) => {
     const updated = new Set(dismissedAlerts);

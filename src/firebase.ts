@@ -18,6 +18,7 @@ import {
 } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import firebaseConfig from '../firebase-applet-config.json';
+import { APP_SIGNING_SHA1_HINT, isGoogleCode10Error } from './utils/authErrorHints';
 
 // Initialize Firebase App
 export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -146,9 +147,13 @@ export async function signInWithGoogleUniversal(): Promise<void> {
     } catch (err: any) {
       console.error("Native Google sign-in failed:", err);
       const msg = String(err?.message || '');
-      const code = err?.code || 'auth/unknown';
-      if (msg.includes('10')) {
-        throw new Error(`Developer error (code 10): This app's SHA-1 certificate is not registered in Firebase console.`);
+      const rawCode = err?.code ? String(err.code) : undefined;
+      if (isGoogleCode10Error(rawCode, msg)) {
+        const codedErr: any = new Error(
+          `SHA-1 mismatch in Firebase (code 10): Register signing SHA-1 ${APP_SIGNING_SHA1_HINT} in Firebase Console.`
+        );
+        codedErr.code = '10';
+        throw codedErr;
       }
       if (msg.includes('UNIMPLEMENTED')) {
         try {
@@ -159,8 +164,8 @@ export async function signInWithGoogleUniversal(): Promise<void> {
         }
         throw new Error(`Plugin not registered in old build [code: UNIMPLEMENTED]. Please install the latest APK built by GitHub Actions.`);
       }
-      if (msg.includes('16') && (msg.toLowerCase().includes('reauth') || msg.toLowerCase().includes('cancelled') || msg.toLowerCase().includes('canceled'))) {
-        throw new Error(`Google Sign-In failed [code 16: Account reauth failed]. Please ensure the APK's SHA-1 fingerprint (72:02:74:3F:5F:83:DD:57:C1:28:6A:14:DD:91:07:34:B4:7D:0D:02) is added to your Firebase project under Android app settings.`);
+      if (/\b16\b/.test(msg) && (msg.toLowerCase().includes('reauth') || msg.toLowerCase().includes('cancelled') || msg.toLowerCase().includes('canceled'))) {
+        throw new Error(`Google Sign-In failed [code 16: Account reauth failed]. Please ensure the APK's SHA-1 fingerprint (${APP_SIGNING_SHA1_HINT}) is added to your Firebase project under Android app settings.`);
       }
       throw new Error(`Android Google Sign-In failed: ${err.message || 'Please check Google Play services.'}`);
     }

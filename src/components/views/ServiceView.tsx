@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Wrench,
   CheckSquare,
@@ -18,10 +18,16 @@ import {
   Settings2,
   Check
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { formatDisplayDate } from '../../utils/formatters';
 import { ZippoPart } from '../../types';
+import {
+  checkExactAlarmSetting,
+  changeExactAlarmSetting,
+  scheduleWeeklyServiceReminders
+} from '../../utils/notifications';
 
 export function ServiceView() {
   const {
@@ -50,6 +56,23 @@ export function ServiceView() {
   const [snoozeMenuOpen, setSnoozeMenuOpen] = useState(false);
   const [editingPartId, setEditingPartId] = useState<string | null>(null);
   const [customInterval, setCustomInterval] = useState<number>(30);
+  const [exactAlarmAllowed, setExactAlarmAllowed] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    checkExactAlarmSetting().then(setExactAlarmAllowed).catch(() => {});
+  }, []);
+
+  const handleOpenAlarmSettings = async () => {
+    const allowed = await changeExactAlarmSetting();
+    setExactAlarmAllowed(allowed);
+    if (allowed && profile) {
+      await scheduleWeeklyServiceReminders(profile);
+    }
+    setTimeout(() => {
+      checkExactAlarmSetting().then(setExactAlarmAllowed).catch(() => {});
+    }, 1500);
+  };
 
   // Active lighter for parts tracking (Section 15a: parts tracker is per lighter)
   const currentLighter = lighters.find((l) => l.id === selectedLighterId) || activeLighter;
@@ -134,6 +157,27 @@ export function ServiceView() {
           </div>
         )}
       </div>
+
+      {/* Exact Alarm Fallback Notice on Android 12+ */}
+      {Capacitor.isNativePlatform() && (profile?.weeklyServiceEnabled ?? true) && !exactAlarmAllowed && (
+        <div className="rounded-2xl p-3.5 bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-amber-900 dark:text-amber-200">
+          <div className="min-w-0 space-y-0.5">
+            <h4 className="text-xs font-bold text-amber-800 dark:text-amber-300">
+              Reminders Using Inexact Timing
+            </h4>
+            <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+              Exact alarm permission is off, so reminders fall back to battery-saving delivery. Allow Alarms &amp; reminders for exact timing.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleOpenAlarmSettings}
+            className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold transition-colors cursor-pointer"
+          >
+            Open alarm settings
+          </button>
+        </div>
+      )}
 
       {/* In-app Alert Banner when any part is due */}
       {dueParts.length > 0 && (

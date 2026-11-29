@@ -41,6 +41,8 @@ jobs:
 
       # Step 6: Build web assets and prune local screenshot assets
       - name: Build web assets
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://ais-pre-47osqfkrime6nk6wumkeb2-981367796718.asia-southeast1.run.app' }}
         run: |
           npm run build
           rm -rf dist/assets/aistudio
@@ -130,7 +132,6 @@ jobs:
 
       # Step 12: Verify Built APK and Print Fingerprints
       - name: Verify Built APK and Print Fingerprints
-        continue-on-error: true
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -f "$APK" ]; then
@@ -154,29 +155,75 @@ jobs:
             console.log("Discovered plugins in APK:", pkgs);
             const required = [
               "@capacitor-firebase/authentication",
+              "@capacitor/calendar",
               "@capacitor/local-notifications",
               "@capgo/capacitor-native-biometric"
             ];
+            let missing = false;
             for (const req of required) {
               if (!pkgs.includes(req)) {
-                console.warn("Notice: " + req + " check in APK");
+                console.error("::error::Missing required plugin in APK: " + req);
+                missing = true;
               }
             }
-            console.log("Plugin check completed.");
+            if (missing) process.exit(1);
+            console.log("Plugin check PASSED.");
           '
 
           echo "=========================================="
-          echo "2. VERIFYING COMPILED ANDROID RESOURCES"
+          echo "2. VERIFYING APK PERMISSIONS (aapt2 dump permissions)"
+          echo "=========================================="
+          PERMS=$("$AAPT2" dump permissions "$APK")
+          echo "$PERMS"
+
+          MISSING_PERMS=""
+          if ! echo "$PERMS" | grep -q 'android\.permission\.READ_CALENDAR'; then
+            echo "::error::Permission android.permission.READ_CALENDAR not found in APK!"
+            MISSING_PERMS=1
+          fi
+          if ! echo "$PERMS" | grep -q 'android\.permission\.WRITE_CALENDAR'; then
+            echo "::error::Permission android.permission.WRITE_CALENDAR not found in APK!"
+            MISSING_PERMS=1
+          fi
+
+          {
+            echo "### Android APK Verification"
+            echo ""
+            echo "**Required Plugins:** \`@capacitor/calendar\` verified in \`assets/capacitor.plugins.json\`"
+            echo ""
+            echo "**Declared Permissions (\`aapt2 dump permissions\`):**"
+            echo '```text'
+            echo "$PERMS"
+            echo '```'
+            if echo "$PERMS" | grep -q 'android\.permission\.READ_CALENDAR'; then
+              echo "- \`android.permission.READ_CALENDAR\`: present"
+            else
+              echo "- \`android.permission.READ_CALENDAR\`: MISSING"
+            fi
+            if echo "$PERMS" | grep -q 'android\.permission\.WRITE_CALENDAR'; then
+              echo "- \`android.permission.WRITE_CALENDAR\`: present"
+            else
+              echo "- \`android.permission.WRITE_CALENDAR\`: MISSING"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -n "$MISSING_PERMS" ]; then
+            exit 1
+          fi
+          echo "Calendar permissions check PASSED (READ_CALENDAR and WRITE_CALENDAR verified)."
+
+          echo "=========================================="
+          echo "3. VERIFYING COMPILED ANDROID RESOURCES"
           echo "=========================================="
           RESOURCES=$("$AAPT2" dump resources "$APK")
 
           if echo "$RESOURCES" | grep -q 'default_web_client_id.*WILL_BE_OVERRIDDEN'; then
             echo "::warning::default_web_client_id is STILL 'WILL_BE_OVERRIDDEN'!"
           fi
-          echo "Compiled resources check completed."
+          echo "Compiled resources check PASSED."
 
           echo "=========================================="
-          echo "3. VERIFYING APK SIGNING CERTIFICATE SHA-1"
+          echo "4. VERIFYING APK SIGNING CERTIFICATE SHA-1"
           echo "=========================================="
           CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "$APK")
           echo "$CERT_OUTPUT"
@@ -195,7 +242,7 @@ jobs:
           fi
 
           echo "=========================================="
-          echo "4. VERIFYING NO AISTUDIO SCREENSHOTS IN APK"
+          echo "5. VERIFYING NO AISTUDIO SCREENSHOTS IN APK"
           echo "=========================================="
           if unzip -l "$APK" | grep -i "assets/.*aistudio"; then
             echo "::warning::APK assets contain 'aistudio' screenshot files!"

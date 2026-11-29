@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Lightbulb, RefreshCw, Sparkles, ShieldAlert, Loader2 } from 'lucide-react';
+import { Lightbulb, RefreshCw, ShieldAlert, Loader2 } from 'lucide-react';
 import { useData } from '../context/DataContext';
-import { fetchWithAuth, isApiConfigured } from '../utils/api';
+import { fetchWithAuth, isApiConfigured, useAiOfflineStatus } from '../utils/api';
 
 interface TipData {
   id: string;
@@ -60,6 +60,7 @@ const FALLBACK_TIPS: TipData[] = [
 export function DailyTipCard() {
   const { profile } = useData();
   const isAiEnabled = profile?.aiEnabled !== false;
+  const aiOffline = useAiOfflineStatus();
 
   const dayOfYear = Math.floor(
     (Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000
@@ -77,9 +78,9 @@ export function DailyTipCard() {
 
   const [isLoadingNext, setIsLoadingNext] = useState<boolean>(false);
 
-  // Fetch fresh tip from Gemini if AI is enabled and not cached today
+  // Fetch fresh tip from Gemini if AI is enabled and reachable
   useEffect(() => {
-    if (!isAiEnabled || !isApiConfigured()) return;
+    if (!isAiEnabled || aiOffline || !isApiConfigured()) return;
 
     const todayKey = new Date().toISOString().split('T')[0];
     const cached = localStorage.getItem(`zippo_daily_tip_${todayKey}`);
@@ -119,17 +120,17 @@ export function DailyTipCard() {
           }
         }
       } catch (err) {
-        // Fallback tip is already displayed
+        // Offline / server unreachable handled cleanly via aiOffline state
       }
     };
 
     fetchTip();
-  }, [isAiEnabled]);
+  }, [isAiEnabled, aiOffline]);
 
   const handleNextTip = async () => {
     setIsLoadingNext(true);
 
-    if (isAiEnabled && isApiConfigured()) {
+    if (isAiEnabled && !aiOffline && isApiConfigured()) {
       try {
         let recentIds: string[] = [];
         try {
@@ -169,6 +170,10 @@ export function DailyTipCard() {
     setCurrentTip(FALLBACK_TIPS[nextIdx]);
     setIsLoadingNext(false);
   };
+
+  if (!isAiEnabled || aiOffline) {
+    return null;
+  }
 
   return (
     <div className="rounded-[24px] p-4 bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)]/30 shadow-xs relative overflow-hidden space-y-3">

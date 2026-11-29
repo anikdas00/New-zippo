@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Fuel, AlertTriangle, Mic, MicOff, Sparkles, Send, Loader2, Calendar, Clock, Check, Flame } from 'lucide-react';
+import { Fuel, AlertTriangle, Mic, MicOff, Sparkles, Send, Loader2, Check, Flame, WifiOff } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useData } from '../context/DataContext';
 import { TypedVerificationModal } from './TypedVerificationModal';
 import { formatDisplayDate, formatDisplayTime } from '../utils/formatters';
-import { fetchWithAuth } from '../utils/api';
+import { fetchWithAuth, useAiOfflineStatus } from '../utils/api';
 import { useToast } from '../context/ToastContext';
 
 interface LogRefillModalProps {
@@ -13,10 +13,12 @@ interface LogRefillModalProps {
 }
 
 export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
-  const { profile, activeBottle, addRefill, lighters, activeLighter } = useData();
+  const { profile, activeBottle, addRefill, deleteRefill, dismissCelebration, lighters, activeLighter } = useData();
   const { showToast } = useToast();
 
   const isAiEnabled = profile?.aiEnabled !== false;
+  const aiOffline = useAiOfflineStatus();
+  const canUseAiQuickLog = isAiEnabled && !aiOffline;
   const defaultAmount = profile?.defaultRefillAmount ?? 9;
 
   const [selectedLighterId, setSelectedLighterId] = useState<string>(activeLighter?.id || '');
@@ -54,6 +56,12 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
       stopRecording();
     }
   }, [isOpen, profile?.defaultRefillAmount, activeLighter?.id]);
+
+  useEffect(() => {
+    if (aiOffline && activeTab === 'quick') {
+      setActiveTab('standard');
+    }
+  }, [aiOffline, activeTab]);
 
   // Clean up media recorder on unmount
   useEffect(() => {
@@ -136,7 +144,9 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
 
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.error || 'Server parsing error');
+            const apiErr: any = new Error(errData.error || 'Server parsing error');
+            apiErr.status = res.status;
+            throw apiErr;
           }
 
           const data = await res.json();
@@ -146,7 +156,12 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
           if (data.transcript) setQuickInput(data.transcript);
           showToast(`Parsed: ${data.ml} ML from voice memo.`, 'success');
         } catch (e: any) {
-          showToast(e.message || 'Voice parsing error. Please adjust manually.', 'error');
+          if (e?.status === 429) {
+            showToast(e.message || 'AI rate limit reached. Please wait a moment.', 'error');
+          } else {
+            showToast('AI is offline. Enter refill amount below.', 'info');
+            setActiveTab('standard');
+          }
         } finally {
           setIsParsing(false);
         }
@@ -172,7 +187,9 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Server parsing error');
+        const apiErr: any = new Error(errData.error || 'Server parsing error');
+        apiErr.status = res.status;
+        throw apiErr;
       }
 
       const data = await res.json();
@@ -181,15 +198,22 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
       if (data.notes) setNotes(data.notes);
       showToast(`Parsed: ${data.ml} ML from text.`, 'success');
     } catch (e: any) {
-      showToast(e.message || 'Could not parse text. Check your values.', 'error');
+      if (e?.status === 429) {
+        showToast(e.message || 'AI rate limit reached. Please wait a moment.', 'error');
+      } else {
+        showToast('AI is offline. Enter refill amount below.', 'info');
+        setActiveTab('standard');
+      }
     } finally {
       setIsParsing(false);
     }
   };
 
-  const parsedAmount = parseFloat(amountInput) || 0;
+  const parsedAmount = parseFloat(amountInput);
+  const isAmountValid = Number.isFinite(parsedAmount) && parsedAmount >= 1 && parsedAmount <= 130;
+  const safeDisplayAmount = Number.isFinite(parsedAmount) ? parsedAmount : 0;
   const fuelLeft = activeBottle ? Math.max(0, activeBottle.currentLevelMl) : 0;
-  const isOverRemaining = activeBottle && parsedAmount > fuelLeft;
+  const isOverRemaining = activeBottle && safeDisplayAmount > fuelLeft;
 
   const currentSelectedLighter =
     lighters.find((l) => l.id === selectedLighterId) || activeLighter;
@@ -197,11 +221,13 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
   const targetDate = parsedData?.timestamp ? new Date(parsedData.timestamp) : new Date();
   const dateStr = formatDisplayDate(targetDate);
   const timeStr = formatDisplayTime(targetDate);
-  const summaryLine = `Add refill: ${parsedAmount || 9} ML to ${currentSelectedLighter?.name || 'Zippo'} on ${dateStr}, ${timeStr}`;
+  const summaryLine = `Add refill: ${safeDisplayAmount || 9} ML to ${currentSelectedLighter?.name || 'Zippo'} on ${dateStr}, ${timeStr}`;
 
   const handleConfirm = async () => {
-    if (parsedAmount <= 0) return;
-    await addRefill(parsedAmount, notes, selectedLighterId);
+    if (!isAmountValid) {
+      throw new Error('Fuel amount must be between 1 and 130 ML.');
+    }
+    const createdRefillId = await addRefill(parsedAmount, notes, selectedLighterId);
 
     if (profile?.motionEnabled !== false) {
       try {
@@ -213,6 +239,17 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
         });
       } catch {}
     }
+
+    showToast(`Refill logged (${parsedAmount} ML)`, 'success', {
+      durationMs: 8000,
+      position: 'bottom',
+      actionLabel: 'Undo',
+      onAction: async () => {
+        dismissCelebration();
+        await deleteRefill(createdRefillId, true);
+        showToast('Refill undone', 'info');
+      }
+    });
   };
 
   return (
@@ -224,6 +261,7 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
       expectedWord="add"
       summaryLine={summaryLine}
       toastMessage="Refill added"
+      suppressSuccessToast={true}
       confirmLabel="Add Refill"
     >
       <div className="space-y-3.5">
@@ -248,8 +286,16 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
           </div>
         )}
 
+        {/* Small friendly offline note if AI is enabled in Settings but server is unreachable */}
+        {isAiEnabled && aiOffline && (
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 text-[11px] text-slate-600 dark:text-slate-300">
+            <WifiOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>AI is offline — standard logging is ready below.</span>
+          </div>
+        )}
+
         {/* Tab Switcher: Standard vs Quick Log */}
-        {isAiEnabled && (
+        {canUseAiQuickLog && (
           <div className="flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 text-xs">
             <button
               type="button"
@@ -278,7 +324,7 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
         )}
 
         {/* QUICK LOG TAB */}
-        {activeTab === 'quick' && isAiEnabled && (
+        {activeTab === 'quick' && canUseAiQuickLog && (
           <div className="space-y-3 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wide flex items-center gap-1">
@@ -369,6 +415,8 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
                     <input
                       type="number"
                       step="0.1"
+                      min="1"
+                      max="130"
                       value={amountInput}
                       onChange={(e) => setAmountInput(e.target.value)}
                       className="w-full px-2 py-1 font-mono font-bold text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -391,7 +439,7 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
         )}
 
         {/* STANDARD ENTRY TAB / VALUES */}
-        {(activeTab === 'standard' || !isAiEnabled) && (
+        {(activeTab === 'standard' || !canUseAiQuickLog) && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
@@ -407,8 +455,8 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
               <input
                 type="number"
                 step="0.1"
-                min="0.1"
-                max="500"
+                min="1"
+                max="130"
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="9"
@@ -420,6 +468,12 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
               </div>
             </div>
 
+            {amountInput.trim() !== '' && !isAmountValid && (
+              <p className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                Enter an amount between 1 and 130 ML.
+              </p>
+            )}
+
             {/* Quick preset chips */}
             <div className="flex gap-1.5 mt-2">
               {[4.5, 9, 12, 15].map((preset) => (
@@ -428,7 +482,7 @@ export function LogRefillModal({ isOpen, onClose }: LogRefillModalProps) {
                   type="button"
                   onClick={() => setAmountInput(String(preset))}
                   className={`text-xs px-2.5 py-1 rounded-lg border font-mono transition-colors ${
-                    parsedAmount === preset
+                    safeDisplayAmount === preset
                       ? 'bg-amber-500 text-white border-amber-600 font-semibold'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}

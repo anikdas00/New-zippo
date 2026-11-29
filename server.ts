@@ -7,6 +7,7 @@ import {
   FAST_MODEL,
   SMART_MODEL,
   checkAiRateLimit,
+  checkAiUsageRateLimit,
   getAiUsageStatus,
   parseQuickLog,
   generateSmartFuelHighlights,
@@ -24,32 +25,62 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// CORS configuration explicitly allowing Android Capacitor webview origins and localhost
-const allowedOrigins = [
+// CORS configuration explicitly allowing Android Capacitor WebView origins, localhost dev, and deployed app URLs
+const envDeployedOrigins = [
+  process.env.DEPLOYED_APP_URL,
+  process.env.APP_URL,
+  process.env.SHARED_APP_URL,
+]
+  .filter((u): u is string => Boolean(u && u !== 'MY_APP_URL' && /^https?:\/\//i.test(u)))
+  .map((u) => u.trim().replace(/\/+$/, ''));
+
+const allowedOrigins = new Set([
   'https://localhost',
   'capacitor://localhost',
   'http://localhost',
   'http://localhost:3000',
-  'http://127.0.0.1:3000'
-];
+  'http://127.0.0.1:3000',
+  'https://ais-pre-47osqfkrime6nk6wumkeb2-981367796718.asia-southeast1.run.app',
+  'https://ais-dev-47osqfkrime6nk6wumkeb2-981367796718.asia-southeast1.run.app',
+  ...envDeployedOrigins,
+]);
 
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
+function isAllowedOrigin(origin?: string): boolean {
+  if (!origin) return true; // Native/curl/same-origin requests without Origin header
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (allowedOrigins.has(normalized)) return true;
+
+  try {
+    const parsed = new URL(normalized);
     if (
-      allowedOrigins.includes(origin) ||
-      origin.endsWith('.run.app') ||
-      origin.endsWith('.web.app') ||
-      origin.endsWith('.firebaseapp.com')
+      parsed.protocol === 'https:' &&
+      (parsed.hostname.endsWith('.run.app') ||
+        parsed.hostname.endsWith('.web.app') ||
+        parsed.hostname.endsWith('.firebaseapp.com'))
     ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+
+  return false;
+}
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    if (isAllowedOrigin(origin)) {
       return callback(null, true);
     }
-    return callback(null, true);
+    return callback(null, false);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
-}));
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // Allow up to 15MB payloads for compressed base64 photos and audio memos
 app.use(express.json({ limit: '15mb' }));
@@ -100,7 +131,47 @@ async function verifyFirebaseToken(authHeader?: string): Promise<{ uid: string; 
   return null;
 }
 
-// Middleware: Authenticate & Rate-limit per user
+// Middleware: Authenticate & burst-limit read-only usage endpoint per user
+async function requireAuthAndUsageRateLimit(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  try {
+    const authHeader = req.headers.authorization;
+    const user = await verifyFirebaseToken(authHeader);
+
+    if (!user) {
+      return res.status(401).json({
+        error: 'Unauthorized: A valid Firebase ID token is required in the Authorization header.',
+        code: 'UNAUTHORIZED'
+      });
+    }
+
+    const burstStatus = checkAiUsageRateLimit(user.uid);
+    res.setHeader('X-RateLimit-Burst-Limit', String(burstStatus.burstLimit));
+    res.setHeader('X-RateLimit-Burst-Remaining', String(burstStatus.burstRemaining));
+
+    if (!burstStatus.allowed) {
+      res.setHeader('Retry-After', String(burstStatus.retryAfterSeconds));
+      return res.status(429).json({
+        error:
+          burstStatus.message ||
+          'Too many AI usage requests. Please wait a moment before trying again.',
+        code: 'RATE_LIMITED',
+        reason: 'burst',
+        retryAfterSeconds: burstStatus.retryAfterSeconds
+      });
+    }
+
+    (req as any).user = user;
+    next();
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Authentication error', code: 'SERVER_ERROR' });
+  }
+}
+
+// Middleware: Authenticate & Rate-limit per user (burst per-minute + daily quota)
 async function requireAuthAndRateLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
   try {
     const authHeader = req.headers.authorization;
@@ -114,13 +185,21 @@ async function requireAuthAndRateLimit(req: express.Request, res: express.Respon
     }
 
     const rateStatus = checkAiRateLimit(user.uid);
+    res.setHeader('X-RateLimit-Limit', String(rateStatus.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rateStatus.remaining));
+    res.setHeader('X-RateLimit-Burst-Limit', String(rateStatus.burstLimit));
+    res.setHeader('X-RateLimit-Burst-Remaining', String(rateStatus.burstRemaining));
+
     if (!rateStatus.allowed) {
+      res.setHeader('Retry-After', String(rateStatus.retryAfterSeconds));
       return res.status(429).json({
-        error: rateStatus.message || 'Daily AI request limit reached (50/50). Try again tomorrow.',
+        error: rateStatus.message || 'AI request rate limit exceeded. Please try again later.',
         code: 'RATE_LIMITED',
+        reason: rateStatus.reason || 'daily',
+        retryAfterSeconds: rateStatus.retryAfterSeconds,
         limit: rateStatus.limit,
         used: rateStatus.used,
-        remaining: 0
+        remaining: rateStatus.remaining
       });
     }
 
@@ -161,7 +240,7 @@ app.get('/api/health', (_req, res) => {
 // ==========================================
 
 // 1. /api/ai/usage: Check user's current daily AI usage
-app.get('/api/ai/usage', requireAuthAndRateLimit, async (req, res) => {
+app.get('/api/ai/usage', requireAuthAndUsageRateLimit, async (req, res) => {
   try {
     const user = (req as any).user;
     const status = getAiUsageStatus(user.uid);
@@ -288,6 +367,11 @@ app.post('/api/ai/checklist', requireAuthAndRateLimit, async (req, res) => {
     console.error('Express /api/ai/checklist Error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate service checklist', code: 'CHECKLIST_ERROR' });
   }
+});
+
+// Fallback for any unmatched /api/ai/* route (authenticated & rate-limited)
+app.use('/api/ai', requireAuthAndRateLimit, (_req, res) => {
+  res.status(404).json({ error: 'Unknown AI endpoint.', code: 'NOT_FOUND' });
 });
 
 // Serve static frontend build from dist folder

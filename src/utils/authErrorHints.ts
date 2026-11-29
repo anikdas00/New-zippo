@@ -7,10 +7,34 @@ export interface SavedSignInError {
 
 export const LAST_SIGNIN_ERROR_KEY = 'zippo_last_signin_error';
 
+export const APP_SIGNING_SHA1_HINT =
+  ((import.meta as any).env?.VITE_EXPECTED_SHA1 as string | undefined)?.trim() ||
+  '72:02:74:3F:5F:83:DD:57:C1:28:6A:14:DD:91:07:34:B4:7D:0D:02';
+
+export function isGoogleCode10Error(code?: string, rawMessage?: string): boolean {
+  const c = (code || '').trim().toLowerCase();
+  const m = (rawMessage || '').trim().toLowerCase();
+  return (
+    c === '10' ||
+    c === 'code-10' ||
+    c === 'auth/10' ||
+    c === 'developer_error' ||
+    c === 'developer error' ||
+    m.includes('developer error') ||
+    m.includes('developer_error') ||
+    m.includes('sha-1 mismatch') ||
+    /\bcode\s*10\b/.test(m) ||
+    /\bstatus_code\s*=?\s*10\b/.test(m) ||
+    /\bapiexception:\s*10\b/.test(m) ||
+    /\b10:\s/.test(m)
+  );
+}
+
 export function getLoginErrorHint(code?: string, rawMessage?: string): { hint: string; rawCode: string } {
   const c = (code || '').toLowerCase();
   const m = (rawMessage || '').toLowerCase();
-  const rawCode = code || (m.includes('code 10') || m.includes('10:') ? '10' : 'ERROR');
+  const code10 = isGoogleCode10Error(code, rawMessage);
+  const rawCode = code || (code10 ? '10' : 'ERROR');
 
   if (m.includes('plugin is not implemented') || m.includes('unimplemented') || c.includes('unimplemented')) {
     return {
@@ -19,9 +43,9 @@ export function getLoginErrorHint(code?: string, rawMessage?: string): { hint: s
     };
   }
 
-  if (m.includes('developer error') || m.includes('code 10') || m.includes('10:') || c === '10' || c === 'code-10') {
+  if (code10) {
     return {
-      hint: "This build's signing key (SHA-1) is not registered in Firebase.",
+      hint: 'SHA-1 mismatch in Firebase',
       rawCode: code || '10'
     };
   }

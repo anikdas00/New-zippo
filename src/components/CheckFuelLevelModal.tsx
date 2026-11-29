@@ -1,8 +1,8 @@
 import React, { useState, useRef } from 'react';
-import { Camera, X, Loader2, Sparkles, AlertCircle, CheckCircle2, Info, ArrowRight } from 'lucide-react';
+import { Camera, X, Loader2, Sparkles, AlertCircle, CheckCircle2, WifiOff } from 'lucide-react';
 import { FuelBottle } from '../types';
 import { compressImageToJpeg } from '../utils/imageCompressor';
-import { fetchWithAuth } from '../utils/api';
+import { fetchWithAuth, useAiOfflineStatus } from '../utils/api';
 import { useToast } from '../context/ToastContext';
 
 interface CheckFuelLevelModalProps {
@@ -13,6 +13,7 @@ interface CheckFuelLevelModalProps {
 
 export function CheckFuelLevelModal({ isOpen, onClose, bottle }: CheckFuelLevelModalProps) {
   const { showToast } = useToast();
+  const aiOffline = useAiOfflineStatus();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -57,14 +58,20 @@ export function CheckFuelLevelModal({ isOpen, onClose, bottle }: CheckFuelLevelM
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Failed to estimate fuel level');
+        const apiErr: any = new Error(err.error || 'Failed to estimate fuel level');
+        apiErr.status = res.status;
+        throw apiErr;
       }
 
       const data = await res.json();
       setResult(data);
       showToast('Visual estimation complete.', 'success');
     } catch (err: any) {
-      showToast(err.message || 'Error analyzing bottle photo. Try again.', 'error');
+      if (err?.status === 429) {
+        showToast(err.message || 'AI rate limit reached. Please try again later.', 'error');
+      } else {
+        showToast('AI is offline. Check connection and try again.', 'info');
+      }
     } finally {
       setIsAnalyzing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -117,7 +124,12 @@ export function CheckFuelLevelModal({ isOpen, onClose, bottle }: CheckFuelLevelM
           onChange={handleFileChange}
         />
 
-        {!imagePreview ? (
+        {aiOffline ? (
+          <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+            <WifiOff className="w-4 h-4 text-slate-400 shrink-0" />
+            <span>AI is offline right now. Your fuel tracking continues normally.</span>
+          </div>
+        ) : !imagePreview ? (
           <button
             type="button"
             disabled={isAnalyzing}

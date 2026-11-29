@@ -58,11 +58,31 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
     const refillCount = monthRefills.length;
     const avgRefillMl = refillCount > 0 ? (totalMl / refillCount).toFixed(1) : '0';
 
-    // Cost estimate based on bottle price per ML
-    const activePrice = activeBottle?.price || 450;
-    const activeCapacity = activeBottle?.sizeMl || 130;
-    const costPerMl = activePrice / activeCapacity;
-    const estimatedCost = Math.round(totalMl * costPerMl);
+    // Cost estimate based on each refill's bottle price per ML (fallback to weighted bottle avg)
+    const totalCap = bottles.reduce((s, b) => s + (b.sizeMl || b.totalCapacityMl || 130), 0);
+    const totalSpend = bottles.reduce((s, b) => s + (Number(b.price || b.pricePaid) || 0), 0);
+    const fallbackCostPerMl =
+      totalCap > 0 && totalSpend > 0
+        ? totalSpend / totalCap
+        : (activeBottle?.price || 450) / (activeBottle?.sizeMl || 130);
+
+    const unitCostMap = new Map<string, number>();
+    bottles.forEach((b) => {
+      const cap = b.sizeMl || b.totalCapacityMl || 130;
+      const price = Number(b.price || b.pricePaid) || 0;
+      if (cap > 0 && price > 0) {
+        unitCostMap.set(b.id, price / cap);
+      }
+    });
+
+    const estimatedCostRaw = monthRefills.reduce((sum, r) => {
+      const unit = unitCostMap.get(r.bottleId) ?? fallbackCostPerMl;
+      return sum + (Number(r.amountMl) || 0) * unit;
+    }, 0);
+    const estimatedCost = estimatedCostRaw.toFixed(2);
+    const costPerMlDisplay = fallbackCostPerMl.toFixed(2);
+    const costPerRefillDisplay =
+      refillCount > 0 ? (estimatedCostRaw / refillCount).toFixed(2) : '0.00';
 
     // Days span / longevity
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -79,10 +99,21 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
       refillCount,
       avgRefillMl,
       estimatedCost,
+      costPerMlDisplay,
+      costPerRefillDisplay,
       burnRatePerDay,
-      bottleRemaining: activeBottle?.currentLevelMl ?? 130
+      bottleRemaining: Number((activeBottle?.currentLevelMl ?? 0).toFixed(1))
     };
-  }, [selectedMonth, refills, activeBottle]);
+  }, [selectedMonth, refills, bottles, activeBottle]);
+
+  // Revoke object URL on change or unmount
+  useEffect(() => {
+    return () => {
+      if (imageUrl) {
+        URL.revokeObjectURL(imageUrl);
+      }
+    };
+  }, [imageUrl]);
 
   // Render High-Resolution Canvas
   useEffect(() => {
@@ -132,7 +163,6 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
     // 2. Header Brand
     ctx.textAlign = 'center';
 
-    // Flame emoji or icon
     ctx.font = '64px sans-serif';
     ctx.fillText('🔥', width / 2, 160);
 
@@ -187,14 +217,14 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
       {
         label: 'REFILL COUNT',
         val: `${monthStats.refillCount}`,
-        sub: 'Times Refilled',
+        sub: `${monthStats.burnRatePerDay} ML/day pace`,
         x: 140,
         y: 700
       },
       {
-        label: 'ESTIMATED COST',
+        label: 'MONTHLY COST',
         val: `${currency}${monthStats.estimatedCost}`,
-        sub: 'Fluid Expended',
+        sub: `${currency}${monthStats.costPerMlDisplay}/ML · ${currency}${monthStats.costPerRefillDisplay}/fill`,
         x: 550,
         y: 700
       },
@@ -228,12 +258,12 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
       ctx.fillStyle = '#94a3b8';
       ctx.fillText(card.label, card.x + 28, card.y + 44);
 
-      ctx.font = 'bold 44px "JetBrains Mono", monospace, sans-serif';
+      ctx.font = 'bold 42px "JetBrains Mono", monospace, sans-serif';
       ctx.fillStyle = '#f8fafc';
-      ctx.fillText(card.val, card.x + 28, card.y + 102);
+      ctx.fillText(card.val, card.x + 28, card.y + 100);
 
-      ctx.font = '18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      ctx.fillStyle = '#64748b';
+      ctx.font = '17px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillStyle = '#94a3b8';
       ctx.fillText(card.sub, card.x + 28, card.y + 134);
     });
 
@@ -277,8 +307,8 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
       mimeType: 'image/png',
       data: imageBlob,
       title: `Zippo Fuel Report - ${monthStats.monthName}`,
-      dialogTitle: 'Share Monthly Report Card',
-      successMessage: 'Report card shared!'
+      dialogTitle: 'Share Monthly Report Image',
+      successMessage: 'Report image shared!'
     });
   };
 
@@ -289,24 +319,25 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
       mimeType: 'image/png',
       data: imageBlob,
       title: `Zippo Fuel Report - ${monthStats.monthName}`,
-      dialogTitle: 'Save Report Card',
-      successMessage: 'Report card saved!'
+      dialogTitle: 'Save Monthly Report Image',
+      successMessage: 'Report image saved!'
     });
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto">
+      <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-500" />
-            <h3 className="text-sm font-bold text-white">Monthly Report Card</h3>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Monthly Report Card</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
+            aria-label="Close report card modal"
+            className="min-w-[44px] min-h-[44px] -mr-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -314,14 +345,14 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
 
         {/* Month Selector */}
         <div>
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
             <Calendar className="w-3.5 h-3.5 text-amber-500" />
             <span>Select Month</span>
           </label>
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-700 bg-slate-800 text-white font-medium"
+            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
           >
             {availableMonths.map((m) => {
               const [y, mon] = m.split('-');
@@ -342,7 +373,7 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
         <canvas ref={canvasRef} className="hidden" />
 
         {/* Live Preview of Generated Card */}
-        <div className="rounded-2xl overflow-hidden border border-amber-500/30 shadow-lg bg-black/40">
+        <div className="rounded-2xl overflow-hidden border border-amber-500/30 shadow-lg bg-slate-950">
           {imageUrl ? (
             <img
               src={imageUrl}
@@ -350,7 +381,7 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
               className="w-full h-auto object-contain max-h-72 rounded-2xl"
             />
           ) : (
-            <div className="h-64 flex items-center justify-center text-xs text-slate-500">
+            <div className="h-64 flex items-center justify-center text-xs text-slate-400">
               Generating report card...
             </div>
           )}
@@ -361,19 +392,19 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
           <button
             type="button"
             onClick={handleShare}
-            className="flex-1 py-3 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-bold text-xs shadow-md shadow-orange-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            className="flex-1 min-h-[44px] py-3 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-bold text-xs shadow-md shadow-orange-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
-            <span>Share Card</span>
+            <span>Share Image</span>
           </button>
 
           <button
             type="button"
             onClick={handleDownload}
-            className="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 font-bold text-xs border border-slate-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] py-3 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-800 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>Download</span>
+            <span>Save</span>
           </button>
         </div>
       </div>

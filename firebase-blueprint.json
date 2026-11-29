@@ -5,42 +5,62 @@
       "description": "User profile and personal preferences for Zippo Refill Tracker",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "email": { "type": "string" },
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 2048 },
         "theme": { "type": "string", "enum": ["light", "dark", "system"] },
-        "defaultRefillAmount": { "type": "number" },
+        "defaultRefillAmount": { "type": "number", "description": "Default refill ML (1 to 130)" },
         "currencySymbol": { "type": "string", "maxLength": 8 },
         "monthlyBudget": { "type": "number" },
         "motionEnabled": { "type": "boolean" },
         "weeklyServiceEnabled": { "type": "boolean" },
         "weeklyServiceDay": { "type": "number" },
-        "weeklyServiceTime": { "type": "string", "maxLength": 8 },
+        "weeklyServiceTime": { "type": "string", "maxLength": 5, "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
         "remindersCount": { "type": "number" },
         "aiEnabled": { "type": "boolean" },
-        "bottlePassword": { "type": "string", "maxLength": 64 },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "passwordSalt": { "type": "string", "maxLength": 128 },
+        "setupCompleted": { "type": "boolean" },
         "sectionOrder": { "type": "array" },
+        "layoutSettings": { "type": "array" },
         "activeBottleId": { "type": "string", "maxLength": 128 },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "activeLighterId": { "type": "string", "maxLength": 128 },
+        "appLockEnabled": { "type": "boolean" },
+        "calendarSyncWeekly": { "type": "boolean" },
+        "calendarSyncRunOut": { "type": "boolean" },
+        "calendarSyncParts": { "type": "boolean" },
+        "calendarSyncRefills": { "type": "boolean" },
+        "calendarSyncAlerts": { "type": "boolean" },
+        "gcalCloudConnected": { "type": "boolean" },
+        "gcalCloudCalendarId": { "type": "string", "maxLength": 256 },
+        "gcalCloudCalendarName": { "type": "string", "maxLength": 256 },
+        "gcalCloudWeeklyEventId": { "type": "string", "maxLength": 256 },
+        "gcalCloudSyncWeekly": { "type": "boolean" },
+        "gcalCloudSyncRefills": { "type": "boolean" },
+        "gcalCloudLastSyncedAt": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 35 }
       },
       "required": ["id"]
     },
     "RefillLog": {
       "title": "RefillLog",
-      "description": "Log of an individual lighter fuel refill event",
+      "description": "Log of an individual lighter fuel refill event (amountMl must be 1 to 130)",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "bottleId": { "type": "string", "maxLength": 128 },
         "bottleName": { "type": "string", "maxLength": 128 },
-        "amountMl": { "type": "number" },
-        "timestamp": { "type": "string" },
+        "lighterId": { "type": "string", "maxLength": 128 },
+        "lighterName": { "type": "string", "maxLength": 128 },
+        "amountMl": { "type": "number", "description": "Refill volume in ML between 1 and 130" },
+        "timestamp": { "type": "string", "format": "date-time", "maxLength": 35 },
         "notes": { "type": "string", "maxLength": 500 },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "gcalEventId": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 35 }
       },
       "required": ["id", "userId", "amountMl", "timestamp"]
     },
@@ -49,17 +69,23 @@
       "description": "Fuel bottle inventory item",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bottleNumber": { "type": "number" },
         "name": { "type": "string", "maxLength": 128 },
         "brand": { "type": "string", "maxLength": 64 },
+        "sizeMl": { "type": "number" },
         "totalCapacityMl": { "type": "number" },
+        "startingFuelMl": { "type": "number" },
         "currentLevelMl": { "type": "number" },
+        "price": { "type": "number" },
         "pricePaid": { "type": "number" },
-        "purchaseDate": { "type": "string", "maxLength": 32 },
+        "startDate": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "endDate": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "purchaseDate": { "type": "string", "maxLength": 35 },
         "isArchived": { "type": "boolean" },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 35 }
       },
       "required": ["id", "userId", "name", "totalCapacityMl", "currentLevelMl"]
     },
@@ -68,18 +94,74 @@
       "description": "Zippo maintenance and service history record",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "serviceDate": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceDate": { "type": "string", "maxLength": 35 },
+        "weekTitle": { "type": "string", "maxLength": 200 },
+        "focus": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["done", "skipped", "missed", "due", "upcoming"] },
         "flintReplaced": { "type": "boolean" },
         "wickTrimmed": { "type": "boolean" },
         "rayonRepacked": { "type": "boolean" },
         "feltPadInspected": { "type": "boolean" },
         "chimneyCleaned": { "type": "boolean" },
+        "checkedItems": { "type": "array" },
         "notes": { "type": "string", "maxLength": 500 },
-        "createdAt": { "type": "string" }
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 35 }
       },
       "required": ["id", "userId", "serviceDate"]
+    },
+    "WeeklyTask": {
+      "title": "WeeklyTask",
+      "description": "Weekly maintenance task and checklist",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekNumber": { "type": "number" },
+        "year": { "type": "number" },
+        "title": { "type": "string", "maxLength": 200 },
+        "focus": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["upcoming", "due", "done", "skipped", "missed"] },
+        "scheduledDate": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "completedAt": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "snoozedUntil": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "steps": { "type": "array" },
+        "safetyNote": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 35 }
+      },
+      "required": ["id", "userId", "weekNumber", "year", "title", "focus", "status", "scheduledDate", "steps", "safetyNote", "createdAt"]
+    },
+    "Lighter": {
+      "title": "Lighter",
+      "description": "User lighter profile and replacement part intervals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "finish": { "type": "string", "maxLength": 80 },
+        "isDefault": { "type": "boolean" },
+        "parts": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 35 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 35 }
+      },
+      "required": ["id", "userId", "name", "parts", "createdAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user settings documents (layout, parts, or security)",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" },
+        "parts": { "type": "array" },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "passwordSalt": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 35 }
+      },
+      "required": ["updatedAt"]
     }
   },
   "firestore": {
@@ -98,6 +180,18 @@
     "/users/{userId}/services/{serviceId}": {
       "schema": { "$ref": "#/entities/MaintenanceLog" },
       "description": "User weekly service records"
+    },
+    "/users/{userId}/weekly_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/WeeklyTask" },
+      "description": "User weekly maintenance checklist tasks"
+    },
+    "/users/{userId}/lighters/{lighterId}": {
+      "schema": { "$ref": "#/entities/Lighter" },
+      "description": "User lighter devices and part schedules"
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User layout, parts, and security credential settings"
     }
   }
 }

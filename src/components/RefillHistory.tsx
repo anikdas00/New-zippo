@@ -12,8 +12,10 @@ import {
   Clock
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { useToast } from '../context/ToastContext';
 import { RefillRecord } from '../types';
 import { TypedVerificationModal } from './TypedVerificationModal';
+import { CalendarConfirmModal } from './CalendarConfirmModal';
 import {
   formatDisplayDate,
   formatDisplayTime,
@@ -22,9 +24,11 @@ import {
   safeNumber
 } from '../utils/formatters';
 import { saveAndShareFile } from '../lib/exportFile';
+import { hasGoogleCalendarToken } from '../utils/googleCalendarApi';
 
 export function RefillHistory() {
-  const { refills, editRefill, deleteRefill } = useData();
+  const { refills, bottles, editRefill, deleteRefill, profile } = useData();
+  const { showToast } = useToast();
   const [isSectionOpen, setIsSectionOpen] = useState(false);
 
   // Deletion state
@@ -35,6 +39,13 @@ export function RefillHistory() {
   const [editAmount, setEditAmount] = useState<string>('');
   const [editDate, setEditDate] = useState<string>('');
   const [editNotes, setEditNotes] = useState<string>('');
+  const [pendingCloudEdit, setPendingCloudEdit] = useState<{
+    id: string;
+    amount: number;
+    timestamp: string;
+    notes: string;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Group refills by Month-Year (e.g., "October 2026")
   const groupedMonths = useMemo(() => {
@@ -94,17 +105,49 @@ export function RefillHistory() {
 
   // CSV Export handler using cross-platform save & share helper
   const handleExportCSV = async () => {
-    if (!refills.length) return;
-    const headers = ['Refill #', 'Date', 'Time (12h)', 'Amount (ML)', 'Bottle Name', 'Notes', 'ISO Timestamp'];
+    if (!refills.length) {
+      showToast('No refills to export yet.', 'info');
+      return;
+    }
+    const currency = profile?.currencySymbol || '৳';
+    const bottleCostPerMlMap = new Map<string, number>();
+    let totalSpend = 0;
+    let totalCap = 0;
+    bottles.forEach((b) => {
+      const cap = b.sizeMl || b.totalCapacityMl || 130;
+      const price = Number(b.price ?? b.pricePaid ?? 0) || 0;
+      if (cap > 0 && price > 0) {
+        bottleCostPerMlMap.set(b.id, price / cap);
+      }
+      totalCap += cap;
+      totalSpend += price;
+    });
+    const fallbackCostPerMl = totalCap > 0 && totalSpend > 0 ? totalSpend / totalCap : 0;
+
+    const headers = [
+      'Refill #',
+      'Date',
+      'Time (12h)',
+      'Amount (ML)',
+      `Est. Cost (${currency})`,
+      'Lighter',
+      'Bottle Name',
+      'Notes',
+      'ISO Timestamp'
+    ];
     const rows = refills.map((r, index) => {
       const dateStr = formatDisplayDate(r.timestamp);
       const timeStr = formatDisplayTime(r.timestamp);
+      const unitCost = bottleCostPerMlMap.get(r.bottleId) ?? fallbackCostPerMl;
+      const estCost = (r.amountMl * unitCost).toFixed(2);
       return [
         refills.length - index,
         `"${dateStr}"`,
         `"${timeStr}"`,
         r.amountMl,
-        `"${r.bottleName || ''}"`,
+        estCost,
+        `"${(r.lighterName || 'Standard Zippo').replace(/"/g, '""')}"`,
+        `"${(r.bottleName || '').replace(/"/g, '""')}"`,
         `"${(r.notes || '').replace(/"/g, '""')}"`,
         `"${r.timestamp}"`
       ].join(',');
@@ -117,8 +160,8 @@ export function RefillHistory() {
       mimeType: 'text/csv;charset=utf-8;',
       data: csvContent,
       title: 'Zippo Refills History',
-      dialogTitle: 'Export Refills CSV',
-      successMessage: 'Refills CSV exported successfully!'
+      dialogTitle: 'Share or Save Refills CSV',
+      successMessage: 'Refills CSV ready to share!'
     });
   };
 
@@ -137,10 +180,60 @@ export function RefillHistory() {
   const saveEdit = async () => {
     if (!editingRefill) return;
     const parsed = parseFloat(editAmount);
-    if (parsed <= 0) return;
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 130) {
+      showToast('Fuel amount must be between 1 and 130 ML.', 'error');
+      return;
+    }
     const newTimestamp = editDate ? new Date(editDate).toISOString() : editingRefill.timestamp;
-    await editRefill(editingRefill.id, parsed, newTimestamp, editNotes);
+
+    const shouldSyncCloud =
+      Boolean(profile?.gcalCloudConnected) &&
+      Boolean(profile?.gcalCloudSyncRefills || editingRefill.gcalEventId);
+
+    if (shouldSyncCloud) {
+      if (hasGoogleCalendarToken()) {
+        setPendingCloudEdit({
+          id: editingRefill.id,
+          amount: parsed,
+          timestamp: newTimestamp,
+          notes: editNotes
+        });
+        return;
+      }
+      await editRefill(editingRefill.id, parsed, newTimestamp, editNotes, true);
+      setEditingRefill(null);
+      showToast(
+        'Refill updated. Google Calendar token expired — reconnect in Settings to sync calendar.',
+        'info'
+      );
+      return;
+    }
+
+    await editRefill(editingRefill.id, parsed, newTimestamp, editNotes, false);
     setEditingRefill(null);
+  };
+
+  const confirmCloudEdit = async (syncCalendar: boolean) => {
+    if (!pendingCloudEdit) return;
+    setSavingEdit(true);
+    try {
+      await editRefill(
+        pendingCloudEdit.id,
+        pendingCloudEdit.amount,
+        pendingCloudEdit.timestamp,
+        pendingCloudEdit.notes,
+        syncCalendar
+      );
+      setPendingCloudEdit(null);
+      setEditingRefill(null);
+      if (syncCalendar) {
+        showToast('Refill and Google Calendar event updated!', 'success');
+      } else {
+        showToast('Refill updated in app only.', 'info');
+      }
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   return (
@@ -205,10 +298,10 @@ export function RefillHistory() {
               <button
                 type="button"
                 onClick={handleExportCSV}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold shadow-2xs hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors"
+                className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold shadow-2xs hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-amber-500" />
-                <span>Export CSV</span>
+                <span>Share CSV</span>
               </button>
             </div>
           ) : null}
@@ -291,22 +384,24 @@ export function RefillHistory() {
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-1 shrink-0 ml-2">
+                              <div className="flex items-center gap-0.5 shrink-0 ml-2">
                                 <button
                                   type="button"
                                   onClick={() => startEdit(refill)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                  title="Edit refill (no typed verification needed)"
+                                  aria-label={`Edit refill #${refillNumber}`}
+                                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                  title="Edit refill"
                                 >
-                                  <Edit2 className="w-3.5 h-3.5" />
+                                  <Edit2 className="w-4 h-4" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setRefillToDelete(refill)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                  aria-label={`Delete refill #${refillNumber}`}
+                                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                                   title="Delete refill"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
                               </div>
                             </div>
@@ -328,12 +423,26 @@ export function RefillHistory() {
           isOpen={true}
           onClose={() => setRefillToDelete(null)}
           onConfirm={async () => {
-            await deleteRefill(refillToDelete.id);
+            const hadCalendarEvent = Boolean(
+              refillToDelete.gcalEventId && profile?.gcalCloudConnected
+            );
+            const hasToken = hasGoogleCalendarToken();
+            await deleteRefill(refillToDelete.id, true);
             setRefillToDelete(null);
+            if (hadCalendarEvent && !hasToken) {
+              showToast(
+                'Refill deleted. Reconnect Google Calendar in Settings to remove its old event.',
+                'info'
+              );
+            }
           }}
           actionType="delete"
           expectedWord="delete"
-          summaryLine={`Delete refill: ${refillToDelete.amountMl} ML on ${formatDateTime(refillToDelete.timestamp)}`}
+          summaryLine={
+            refillToDelete.gcalEventId && profile?.gcalCloudConnected
+              ? `Delete refill: ${refillToDelete.amountMl} ML on ${formatDateTime(refillToDelete.timestamp)} & remove Google Calendar event`
+              : `Delete refill: ${refillToDelete.amountMl} ML on ${formatDateTime(refillToDelete.timestamp)}`
+          }
           toastMessage="Refill deleted"
           confirmLabel="Delete"
         />
@@ -364,7 +473,8 @@ export function RefillHistory() {
                 <input
                   type="number"
                   step="0.1"
-                  min="0.1"
+                  min="1"
+                  max="130"
                   value={editAmount}
                   onChange={(e) => setEditAmount(e.target.value)}
                   className="w-full px-3 py-2 text-sm font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -416,6 +526,28 @@ export function RefillHistory() {
           </div>
         </div>
       )}
+
+      {/* Google Calendar Event Update Confirmation */}
+      <CalendarConfirmModal
+        isOpen={Boolean(pendingCloudEdit)}
+        title="Update Google Calendar Event?"
+        description='You edited a refill that is synced with your "Zippo Tracker" calendar on Google Calendar.'
+        details={
+          pendingCloudEdit
+            ? [
+                `Updated event: ${pendingCloudEdit.amount} ML on ${formatDateTime(pendingCloudEdit.timestamp)}`,
+                pendingCloudEdit.notes ? `Notes: ${pendingCloudEdit.notes}` : 'No notes attached'
+              ]
+            : undefined
+        }
+        confirmLabel="Update Calendar & App"
+        secondaryActionLabel="App Only"
+        cancelLabel="Cancel"
+        loading={savingEdit}
+        onConfirm={() => confirmCloudEdit(true)}
+        onSecondaryAction={() => confirmCloudEdit(false)}
+        onCancel={() => setPendingCloudEdit(null)}
+      />
     </div>
   );
 }

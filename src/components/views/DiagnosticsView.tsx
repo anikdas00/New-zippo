@@ -17,24 +17,42 @@ import {
   Send,
   Share2,
   Trash2,
-  ExternalLink
+  ExternalLink,
+  Calendar
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { LocalNotifications } from '@capacitor/local-notifications';
 import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
-import { getApiBaseUrl, apiUrl } from '../../utils/api';
-import { getLastSignInError, clearLastSignInError, SavedSignInError } from '../../utils/authErrorHints';
+import { getApiBaseUrl, testApiHealth } from '../../utils/api';
+import {
+  getLastSignInError,
+  clearLastSignInError,
+  getLoginErrorHint,
+  APP_SIGNING_SHA1_HINT,
+  SavedSignInError
+} from '../../utils/authErrorHints';
 import { saveAndShareFile } from '../../lib/exportFile';
 import {
   checkNotificationPermission,
-  requestNotificationPermission,
+  checkExactAlarmSetting,
   changeExactAlarmSetting,
-  scheduleWeeklyServiceReminders
+  scheduleWeeklyServiceReminders,
+  sendTestNotification,
+  getScheduledReminders,
+  type ScheduledReminderPreview
 } from '../../utils/notifications';
+import { NotificationPermissionModal } from '../NotificationPermissionModal';
+import {
+  checkCalendarPermissionsStatus,
+  getDeviceCalendarState,
+  subscribeCalendarState,
+  createDiagnosticTestCalendarEvent,
+  openPhoneAppSettings,
+  type DeviceCalendarState
+} from '../../utils/calendarSync';
 
 interface DiagnosticsViewProps {
   onBack: () => void;
@@ -57,7 +75,10 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
   const [notificationPerm, setNotificationPerm] = useState<string>('checking...');
   const [exactAlarmStatus, setExactAlarmStatus] = useState<string>('checking...');
   const [pendingRemindersCount, setPendingRemindersCount] = useState<number>(0);
+  const [nextReminders, setNextReminders] = useState<ScheduledReminderPreview[]>([]);
   const [testNotificationSent, setTestNotificationSent] = useState<boolean>(false);
+  const [notifModalOpen, setNotifModalOpen] = useState<boolean>(false);
+  const [pendingNotifAction, setPendingNotifAction] = useState<'none' | 'test'>('none');
 
   // Hardware / Permissions
   const [biometricAvailable, setBiometricAvailable] = useState<string>('checking...');
@@ -74,9 +95,20 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
 
   // Copy report state
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
+  const [copiedSha1, setCopiedSha1] = useState<boolean>(false);
+
+  // Google Calendar state
+  const [calendarPerm, setCalendarPerm] = useState<string>('checking...');
+  const [calendarState, setCalendarState] = useState<DeviceCalendarState>(() =>
+    getDeviceCalendarState(user?.uid)
+  );
+  const [creatingTestCalEvent, setCreatingTestCalEvent] = useState<boolean>(false);
 
   useEffect(() => {
     loadDiagnostics();
+    const unsubCal = subscribeCalendarState(() => {
+      setCalendarState(getDeviceCalendarState(user?.uid));
+    });
 
     const handleFocus = () => {
       loadDiagnostics();
@@ -96,10 +128,11 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
     }
 
     return () => {
+      unsubCal();
       window.removeEventListener('focus', handleFocus);
       if (cleanupAppListener) cleanupAppListener();
     };
-  }, []);
+  }, [user?.uid]);
 
   const loadDiagnostics = async () => {
     // 1. App Info
@@ -119,23 +152,22 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
       setNotificationPerm(perm.status || 'unknown');
 
       if (Capacitor.isNativePlatform()) {
-        const pending = await LocalNotifications.getPending();
-        setPendingRemindersCount(pending.notifications?.length || 0);
+        const scheduled = await getScheduledReminders();
+        setPendingRemindersCount(scheduled.length);
+        setNextReminders(scheduled.slice(0, 3));
 
-        if (typeof (LocalNotifications as any).checkExactNotificationSetting === 'function') {
-          const exact = await (LocalNotifications as any).checkExactNotificationSetting().catch(() => null);
-          setExactAlarmStatus(exact?.exact_alarm || 'granted');
-        } else {
-          setExactAlarmStatus('granted');
-        }
+        const exactAllowed = await checkExactAlarmSetting();
+        setExactAlarmStatus(exactAllowed ? 'granted' : 'denied');
       } else {
         setPendingRemindersCount(0);
+        setNextReminders([]);
         setExactAlarmStatus('not applicable');
       }
     } catch {
       setNotificationPerm(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
       setExactAlarmStatus('not applicable');
       setPendingRemindersCount(0);
+      setNextReminders([]);
     }
 
     // 4. Biometrics
@@ -161,6 +193,21 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
 
     // 6. Motion sensor
     setMotionSupported(typeof window !== 'undefined' && 'DeviceMotionEvent' in window);
+
+    // 7. Google Calendar permission & device state
+    setCalendarState(getDeviceCalendarState(user?.uid));
+    if (Capacitor.isNativePlatform()) {
+      const calPerm = await checkCalendarPermissionsStatus();
+      setCalendarPerm(
+        calPerm.granted
+          ? 'granted'
+          : calPerm.readCalendar === 'denied' || calPerm.writeCalendar === 'denied'
+            ? 'denied'
+            : `${calPerm.readCalendar} / ${calPerm.writeCalendar}`
+      );
+    } else {
+      setCalendarPerm('not applicable (Web)');
+    }
   };
 
   const handleClearLastError = () => {
@@ -169,13 +216,24 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
     showToast('Last sign-in error cleared.', 'info');
   };
 
-  const handleAllowNotifications = async () => {
-    const { granted, status } = await requestNotificationPermission();
+  const handleAllowNotifications = () => {
+    setPendingNotifAction('none');
+    setNotifModalOpen(true);
+  };
+
+  const handleNotifModalResult = async (granted: boolean, status: string) => {
     setNotificationPerm(status);
+    setNotifModalOpen(false);
+    const followUp = pendingNotifAction;
+    setPendingNotifAction('none');
+
     if (granted) {
       showToast('Notification permission granted!', 'success');
       if (profile) {
         await scheduleWeeklyServiceReminders(profile);
+      }
+      if (followUp === 'test') {
+        await runDiagnosticTestNotification();
       }
     } else {
       showToast('Notification permission was not granted.', 'error');
@@ -184,106 +242,83 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
   };
 
   const handleOpenAlarmSettings = async () => {
-    if (Capacitor.isNativePlatform() && typeof (LocalNotifications as any).changeExactNotificationSetting === 'function') {
-      try {
-        await (LocalNotifications as any).changeExactNotificationSetting();
-      } catch {
-        await changeExactAlarmSetting();
-      }
-    } else {
-      await changeExactAlarmSetting();
+    const allowed = await changeExactAlarmSetting();
+    setExactAlarmStatus(allowed ? 'granted' : 'denied');
+    if (allowed && profile) {
+      await scheduleWeeklyServiceReminders(profile);
     }
     setTimeout(() => {
       loadDiagnostics();
     }, 1500);
   };
 
-  const handleSendTestNotification = async () => {
+  const runDiagnosticTestNotification = async () => {
     try {
-      const { granted } = await requestNotificationPermission();
-      if (!granted) {
-        showToast('Notification permission is required to send reminders.', 'error');
-        return;
-      }
-
-      if (Capacitor.isNativePlatform()) {
-        await LocalNotifications.schedule({
-          notifications: [
-            {
-              id: 99999,
-              title: 'Zippo Tracker Diagnostic Test',
-              body: 'Local notifications and alarm timers are active and functioning properly!',
-              schedule: { at: new Date(Date.now() + 1500) },
-              sound: 'default'
-            }
-          ]
-        });
-      } else if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('Zippo Tracker Diagnostic Test', {
-          body: 'Local notifications are active and functioning properly!'
-        });
-      }
-
+      const res = await sendTestNotification();
       setTestNotificationSent(true);
+      showToast(
+        res.usedInexactFallback
+          ? 'Test notification scheduled (inexact fallback).'
+          : 'Test notification scheduled for 3 seconds!',
+        'success'
+      );
       setTimeout(() => setTestNotificationSent(false), 3000);
       loadDiagnostics();
     } catch (err: any) {
-      console.warn('Test notification fallback:', err);
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('Zippo Tracker Diagnostic Test', {
-          body: 'Local notifications are active and functioning properly!'
-        });
-        setTestNotificationSent(true);
-        setTimeout(() => setTestNotificationSent(false), 3000);
-      } else {
-        showToast('Unable to schedule notification: ' + (err.message || 'Permission denied'), 'error');
-      }
+      showToast('Unable to schedule notification: ' + (err?.message || 'Permission denied'), 'error');
     }
+  };
+
+  const handleSendTestNotification = async () => {
+    const { granted, status } = await checkNotificationPermission();
+    setNotificationPerm(status);
+    if (!granted) {
+      setPendingNotifAction('test');
+      setNotifModalOpen(true);
+      return;
+    }
+    await runDiagnosticTestNotification();
   };
 
   const handleTestServer = async () => {
     setServerTesting(true);
     setServerTestResult({ status: 'idle', message: 'Testing server connection...' });
 
-    const start = performance.now();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-
-    try {
-      const targetUrl = apiUrl('/api/health');
-      const response = await fetch(targetUrl, {
-        method: 'GET',
-        signal: controller.signal
+    const res = await testApiHealth();
+    if (res.ok) {
+      setServerTestResult({
+        status: 'ok',
+        message: `OK (${res.durationMs}ms) — Server verified at ${res.time ? new Date(res.time).toLocaleTimeString() : 'OK'}`,
+        durationMs: res.durationMs
       });
-
-      clearTimeout(timer);
-      const durationMs = Math.round(performance.now() - start);
-
-      if (response.ok) {
-        const data = await response.json().catch(() => ({}));
-        setServerTestResult({
-          status: 'ok',
-          message: `OK (${durationMs}ms) — Server verified at ${data.time ? new Date(data.time).toLocaleTimeString() : 'OK'}`,
-          durationMs
-        });
-      } else {
-        setServerTestResult({
-          status: 'error',
-          message: `HTTP ${response.status} ${response.statusText} (${durationMs}ms)`,
-          durationMs
-        });
-      }
-    } catch (err: any) {
-      clearTimeout(timer);
-      const durationMs = Math.round(performance.now() - start);
-      const isTimeout = err.name === 'AbortError';
+    } else {
       setServerTestResult({
         status: 'error',
-        message: isTimeout ? `Request timed out (5s limit reached)` : `Connection failed: ${err.message || 'Network error'} (${durationMs}ms)`,
-        durationMs
+        message: `${res.error || 'Connection failed'} (${res.durationMs}ms)`,
+        durationMs: res.durationMs
       });
+    }
+    setServerTesting(false);
+  };
+
+  const handleCreateTestCalendarEvent = async () => {
+    if (!Capacitor.isNativePlatform()) {
+      showToast('Device calendar test runs in the Android app. Use Settings > Download .ics on Web.', 'info');
+      return;
+    }
+    setCreatingTestCalEvent(true);
+    try {
+      const res = await createDiagnosticTestCalendarEvent(user?.uid);
+      showToast(
+        `Test event created 5 minutes from now in ${res.calendarName || 'calendar'}!`,
+        'success'
+      );
+      await loadDiagnostics();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to create calendar test event.', 'error');
+      await loadDiagnostics();
     } finally {
-      setServerTesting(false);
+      setCreatingTestCalEvent(false);
     }
   };
 
@@ -331,6 +366,10 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
   );
   const weeklyServiceOn = profile?.weeklyServiceEnabled ?? true;
 
+  const decodedLastError = lastError
+    ? getLoginErrorHint(lastError.code, lastError.message)
+    : null;
+
   const generateReportText = () => {
     return [
       '========================================',
@@ -340,18 +379,30 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
       `App Version: ${appInfo.version} (Build ${appInfo.build})`,
       `Build Time: ${buildTime}`,
       `Platform: ${Capacitor.isNativePlatform() ? 'Android (Native Capacitor)' : 'Web (Browser / PWA)'}`,
+      `Signing SHA-1 Hint: ${APP_SIGNING_SHA1_HINT}`,
       `User State: ${user ? `Signed in (UID: ${user.uid.slice(0, 8)}..., Email: ${maskedEmail})` : 'Signed Out'}`,
       '',
       '[LAST SIGN-IN ERROR]',
       lastError
-        ? `Status: ${isLastErrorResolved ? 'Resolved' : 'Active'}\nCode: ${lastError.code}\nHint: ${lastError.hint}\nRaw: ${lastError.message}\nTime: ${lastError.time}`
+        ? `Status: ${isLastErrorResolved ? 'Resolved' : 'Active'}\nCode: ${decodedLastError?.rawCode || lastError.code}\nDecoded: ${decodedLastError?.hint || lastError.hint}\nRaw: ${lastError.message}\nTime: ${lastError.time}`
         : 'None recorded (clean session)',
       '',
       '[NOTIFICATIONS & REMINDERS]',
-      `Display Permission: ${notificationPerm}`,
+      `Permission Status: ${notificationPerm}`,
       `Exact Alarm Setting: ${exactAlarmStatus}`,
       `Weekly Service: ${weeklyServiceOn ? 'on' : 'off'}`,
       `Pending Scheduled Reminders: ${pendingRemindersCount}`,
+      ...(nextReminders.length > 0
+        ? [
+            'Next 3 Scheduled Reminders:',
+            ...nextReminders.map(
+              (r, idx) =>
+                `  ${idx + 1}. ${new Date(r.triggerAtMillis).toLocaleString()} — ${r.body}${
+                  r.isExact === false ? ' (inexact fallback)' : ''
+                }`
+            )
+          ]
+        : ['Next 3 Scheduled Reminders: None scheduled']),
       '',
       '[HARDWARE & PERMISSIONS]',
       `Biometrics Hardware: ${biometricAvailable}`,
@@ -364,6 +415,13 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
       '[API SERVER]',
       `Server URL in Use: ${getApiBaseUrl() || (Capacitor.isNativePlatform() ? 'Not configured' : 'Same-origin relative (/api)')}`,
       `Server Health Test: ${serverTestResult.message}`,
+      '',
+      '[GOOGLE CALENDAR SYNC]',
+      `Calendar Permission: ${calendarPerm}`,
+      `Chosen Calendar: ${calendarState.calendarName || 'None'}`,
+      `Events Created: ${calendarState.lastSyncCount}`,
+      `Last Sync Time: ${calendarState.lastSyncedAt || 'Never'}`,
+      `Last Error: ${calendarState.lastError || 'None'}`,
       '========================================'
     ].join('\n');
   };
@@ -458,6 +516,34 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
               {user ? `Signed in (${maskedEmail})` : 'Signed out'}
             </span>
           </div>
+
+          <div className="pt-1.5 border-t border-[var(--md-sys-color-outline-variant)]/10 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Signing SHA-1 Hint (Firebase Android)
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(APP_SIGNING_SHA1_HINT);
+                    setCopiedSha1(true);
+                    setTimeout(() => setCopiedSha1(false), 2000);
+                  } catch {}
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)] hover:opacity-90 cursor-pointer"
+              >
+                {copiedSha1 ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedSha1 ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+            <p className="font-mono text-[10px] text-slate-700 dark:text-slate-300 break-all select-text">
+              {APP_SIGNING_SHA1_HINT}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+              Google Sign-In error code 10 means <span className="font-semibold text-slate-700 dark:text-slate-200">SHA-1 mismatch in Firebase</span>. Ensure this SHA-1 is added in Firebase Console.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -504,7 +590,7 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
                       : 'text-rose-800 dark:text-rose-300'
                   }`}
                 >
-                  {lastError.hint}
+                  {decodedLastError?.hint || lastError.hint}
                 </p>
                 <p
                   className={`font-mono text-[10px] mt-0.5 ${
@@ -513,7 +599,7 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
                       : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
-                  Code: {lastError.code}
+                  Code: {decodedLastError?.rawCode || lastError.code}
                 </p>
               </div>
               {isLastErrorResolved && (
@@ -605,7 +691,7 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
             </div>
             {exactAlarmStatus === 'denied' && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Allow Alarms &amp; reminders so weekly reminders arrive on time.
+                Using inexact fallback timing. Allow Alarms &amp; reminders so weekly reminders arrive on time.
               </p>
             )}
           </div>
@@ -629,11 +715,56 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
             )}
           </div>
 
-          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between">
-            <span className="text-slate-500 dark:text-slate-400">Pending Reminders</span>
-            <span className="font-bold text-amber-500">
-              {pendingRemindersCount} scheduled
-            </span>
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">
+                Permission ({notificationPerm}) • Pending Reminders
+              </span>
+              <span className="font-bold text-amber-500">
+                {pendingRemindersCount} scheduled
+              </span>
+            </div>
+
+            <div className="pt-1.5 border-t border-[var(--md-sys-color-outline-variant)]/15 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Next 3 scheduled reminders
+              </p>
+              {nextReminders.length === 0 ? (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 italic">
+                  {Capacitor.isNativePlatform()
+                    ? 'None scheduled.'
+                    : 'Scheduled alarms run in the Android app.'}
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {nextReminders.map((rem, idx) => (
+                    <li
+                      key={`${rem.id}-${idx}`}
+                      className="flex items-start justify-between gap-2 text-[11px] text-slate-700 dark:text-slate-200"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+                          {new Date(rem.triggerAtMillis).toLocaleString([], {
+                            weekday: 'short',
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400"> · </span>
+                        <span className="break-words">{rem.body}</span>
+                      </div>
+                      {rem.isExact === false && (
+                        <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300">
+                          Inexact
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </div>
 
@@ -777,7 +908,7 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
           {serverTesting ? (
             <>
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>Testing GET /api/health (5s timeout)...</span>
+              <span>Testing GET /api/health (10s timeout)...</span>
             </>
           ) : (
             <>
@@ -825,6 +956,136 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
           )}
         </button>
       </div>
+
+      {/* 8. Google Calendar Sync Diagnostics */}
+      <div className="rounded-3xl p-5 bg-[var(--md-sys-color-surface-container)] border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs space-y-3">
+        <div className="flex items-center justify-between pb-2 border-b border-[var(--md-sys-color-outline-variant)]/20">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-amber-500" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+              Google Calendar Sync
+            </h3>
+          </div>
+          <span
+            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+              !Capacitor.isNativePlatform()
+                ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+                : calendarState.connected
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-slate-500/10 text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {!Capacitor.isNativePlatform()
+              ? 'Web Mode'
+              : calendarState.connected
+                ? 'Connected'
+                : 'Not connected'}
+          </span>
+        </div>
+
+        <div className="space-y-2 text-xs">
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2">
+            <span className="text-slate-500 dark:text-slate-400">Calendar permission</span>
+            <span
+              className={`font-bold ${
+                calendarPerm === 'granted'
+                  ? 'text-emerald-500'
+                  : !Capacitor.isNativePlatform()
+                    ? 'text-slate-600 dark:text-slate-300 font-semibold'
+                    : 'text-amber-500'
+              }`}
+            >
+              {calendarPerm}
+            </span>
+          </div>
+
+          {!Capacitor.isNativePlatform() && (
+            <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                Direct phone calendar sync runs in the Android APK. On Web, use Google Calendar links &amp; <code className="font-mono">.ics</code> export in Settings.
+              </span>
+              {onNavigateSettings && (
+                <button
+                  type="button"
+                  onClick={onNavigateSettings}
+                  className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--md-sys-color-surface-container-high)] hover:opacity-90 text-[var(--md-sys-color-primary)] border border-[var(--md-sys-color-outline-variant)]/30 transition-colors cursor-pointer"
+                >
+                  <span>Settings</span>
+                  <ExternalLink className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2">
+            <span className="text-slate-500 dark:text-slate-400">Chosen calendar</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300 truncate max-w-[60%]">
+              {calendarState.calendarName || 'None'}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2">
+            <span className="text-slate-500 dark:text-slate-400">Events created</span>
+            <span className="font-bold text-amber-500">
+              {calendarState.lastSyncCount}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 flex items-center justify-between gap-2">
+            <span className="text-slate-500 dark:text-slate-400">Last sync time</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              {calendarState.lastSyncedAt
+                ? new Date(calendarState.lastSyncedAt).toLocaleString()
+                : 'Never'}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-1">
+            <span className="text-slate-500 dark:text-slate-400">Last error</span>
+            <p className={`text-[11px] break-words ${calendarState.lastError ? 'text-rose-500 font-semibold' : 'text-slate-600 dark:text-slate-300'}`}>
+              {calendarState.lastError || 'None'}
+            </p>
+            {Capacitor.isNativePlatform() && calendarPerm === 'denied' && (
+              <button
+                type="button"
+                onClick={() => openPhoneAppSettings()}
+                className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 text-white cursor-pointer"
+              >
+                Open app settings
+              </button>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleCreateTestCalendarEvent}
+          disabled={creatingTestCalEvent}
+          className="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center gap-2 transition-all shadow-2xs active:scale-98 disabled:opacity-50 cursor-pointer"
+        >
+          {creatingTestCalEvent ? (
+            <>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span>Creating test event...</span>
+            </>
+          ) : (
+            <>
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Create test event</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      <NotificationPermissionModal
+        isOpen={notifModalOpen}
+        permissionStatus={notificationPerm}
+        onResult={handleNotifModalResult}
+        onClose={() => {
+          setPendingNotifAction('none');
+          setNotifModalOpen(false);
+        }}
+      />
     </div>
   );
 }

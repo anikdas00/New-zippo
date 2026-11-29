@@ -3,6 +3,7 @@ import { FuelBottle } from '../types';
 import { AlertTriangle, Compass, Plus, Settings2, Camera } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { formatDateTime } from '../utils/formatters';
+import { useAiOfflineStatus } from '../utils/api';
 
 interface GlassFuelBottleProps {
   bottle: FuelBottle | null;
@@ -20,6 +21,7 @@ export function GlassFuelBottle({
   isDialogOpen = false
 }: GlassFuelBottleProps) {
   const { profile } = useData();
+  const aiOffline = useAiOfflineStatus();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const motionSetting = profile?.motionEnabled ?? true;
@@ -72,10 +74,12 @@ export function GlassFuelBottle({
   const fillRatio = Math.min(1, Math.max(0, remainingMl / sizeMl));
   const fillPercentage = Math.round(fillRatio * 100);
 
-  // Status colors & tags
+  // Status colors & tags (low-fuel threshold strictly < 20 ML)
   const isZero = remainingMl <= 0;
-  const isRed = fillRatio <= 0.10 && !isZero;
-  const isOrange = fillRatio <= 0.25 && !isRed && !isZero;
+  const isRed = !isZero && (remainingMl <= 10 || fillRatio <= 0.10);
+  const isLowUnder20 = !isZero && !isRed && remainingMl < 20;
+  const isOrange = isLowUnder20 || (fillRatio <= 0.25 && !isRed && !isZero);
+  const lowWarningThresholdRatio = Math.max(0.25, Math.min(1, 20 / sizeMl));
 
   const currency = profile?.currencySymbol || '৳';
 
@@ -252,14 +256,14 @@ export function GlassFuelBottle({
       if (p.currentFill > 0.005) {
         ctx.save();
 
-        // Liquid color gradient: amber/golden normally, orange < 25%, red < 10%
+        // Liquid color gradient: amber/golden normally, orange < 20 ML (or < 25%), red <= 10%
         let liquidGrad = ctx.createLinearGradient(0, surfaceY, 0, bottleBottom);
         if (p.currentFill <= 0.10) {
           // Red
           liquidGrad.addColorStop(0, 'rgba(239, 68, 68, 0.78)');
           liquidGrad.addColorStop(0.7, 'rgba(220, 38, 38, 0.88)');
           liquidGrad.addColorStop(1, 'rgba(185, 28, 28, 0.94)');
-        } else if (p.currentFill <= 0.25) {
+        } else if (p.currentFill <= lowWarningThresholdRatio) {
           // Orange
           liquidGrad.addColorStop(0, 'rgba(249, 115, 22, 0.78)');
           liquidGrad.addColorStop(0.7, 'rgba(234, 88, 12, 0.88)');
@@ -422,7 +426,7 @@ export function GlassFuelBottle({
 
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [fillRatio, motionActive]);
+  }, [fillRatio, motionActive, lowWarningThresholdRatio]);
 
   // Scale Tick marks along the side (adapts to bottle size, e.g. 0, 30, 60, 90, 130 ML)
   const ticks = useMemo(() => {
@@ -445,12 +449,16 @@ export function GlassFuelBottle({
             Active Canister
           </span>
           {isZero ? (
-            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-              Empty
+            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">
+              Empty (0 ML)
             </span>
           ) : isRed ? (
             <span className="flex items-center gap-1 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 animate-pulse">
-              <AlertTriangle className="w-3 h-3" /> Running Low
+              <AlertTriangle className="w-3 h-3" /> Low Fuel (&lt; 20 ML)
+            </span>
+          ) : isLowUnder20 ? (
+            <span className="flex items-center gap-1 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="w-3 h-3" /> Low Fuel (&lt; 20 ML)
             </span>
           ) : isOrange ? (
             <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
@@ -471,7 +479,7 @@ export function GlassFuelBottle({
             </button>
           )}
 
-          {onCheckFuelLevel && profile?.aiEnabled !== false && (
+          {onCheckFuelLevel && profile?.aiEnabled !== false && !aiOffline && (
             <button
               type="button"
               onClick={onCheckFuelLevel}

@@ -33,7 +33,8 @@ export function BackupRestoreView() {
     refills,
     bottles,
     lighters,
-    services
+    services,
+    profile
   } = useData();
 
   const { showToast } = useToast();
@@ -69,14 +70,41 @@ export function BackupRestoreView() {
       return;
     }
 
-    const headers = ['Refill ID', 'Date', 'Time', 'Amount ML', 'Lighter', 'Canister / Bottle', 'Notes'];
+    const currency = profile?.currencySymbol || '৳';
+    const bottleCostPerMlMap = new Map<string, number>();
+    let totalSpend = 0;
+    let totalCap = 0;
+    bottles.forEach((b) => {
+      const cap = b.sizeMl || b.totalCapacityMl || 130;
+      const price = Number(b.price ?? b.pricePaid ?? 0) || 0;
+      if (cap > 0 && price > 0) {
+        bottleCostPerMlMap.set(b.id, price / cap);
+      }
+      totalCap += cap;
+      totalSpend += price;
+    });
+    const fallbackCostPerMl = totalCap > 0 && totalSpend > 0 ? totalSpend / totalCap : 0;
+
+    const headers = [
+      'Refill ID',
+      'Date',
+      'Time',
+      'Amount ML',
+      `Est. Cost (${currency})`,
+      'Lighter',
+      'Canister / Bottle',
+      'Notes'
+    ];
     const rows = refills.map((r) => {
       const d = new Date(r.timestamp);
+      const unitCost = bottleCostPerMlMap.get(r.bottleId) ?? fallbackCostPerMl;
+      const estCost = (r.amountMl * unitCost).toFixed(2);
       return [
         r.id,
         formatDisplayDate(d),
         formatDisplayTime(d),
         r.amountMl,
+        estCost,
         `"${(r.lighterName || 'Standard Zippo').replace(/"/g, '""')}"`,
         `"${(r.bottleName || 'Default Canister').replace(/"/g, '""')}"`,
         `"${(r.notes || '').replace(/"/g, '""')}"`
@@ -90,8 +118,8 @@ export function BackupRestoreView() {
       mimeType: 'text/csv;charset=utf-8;',
       data: csvContent,
       title: 'Zippo Refills Export',
-      dialogTitle: 'Export Refills CSV',
-      successMessage: 'Refills CSV ready to save or share!'
+      dialogTitle: 'Share or Save Refills CSV',
+      successMessage: 'Refills CSV ready to share!'
     });
   };
 
@@ -241,7 +269,7 @@ export function BackupRestoreView() {
             className="flex-1 py-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-800 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Export Refills (CSV)</span>
+            <span>Share / Export CSV</span>
           </button>
         </div>
 

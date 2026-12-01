@@ -2,13 +2,17 @@ import { useState, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { auth } from '../firebase';
 
+const DEFAULT_NATIVE_API_BASE_URL =
+  'https://ais-pre-47osqfkrime6nk6wumkeb2-981367796718.asia-southeast1.run.app';
+
 /**
  * Baked-in backend API base URL for native Capacitor builds (Android / iOS).
  * Set via VITE_API_BASE_URL at build time.
  * On the web, relative URLs (/api/*) are used by default instead of this constant.
  */
 export const API_BASE_URL: string = (
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) || ''
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+  DEFAULT_NATIVE_API_BASE_URL
 )
   .trim()
   .replace(/\/+$/, '');
@@ -16,6 +20,17 @@ export const API_BASE_URL: string = (
 export const CUSTOM_SERVER_URL_STORAGE_KEY = 'zippo_custom_server_url';
 export const API_TIMEOUT_MS = 10_000;
 export const API_MAX_RETRIES = 1;
+
+export type ApiErrorKind = 'cors' | 'timeout' | 'http' | 'network' | 'config';
+
+export interface ApiErrorRecord {
+  kind: ApiErrorKind;
+  summary: string;
+  detail: string;
+  status?: number;
+  url: string;
+  time: string;
+}
 
 function normalizeBaseUrl(raw?: string | null): string {
   if (!raw) return '';
@@ -88,17 +103,63 @@ export function apiUrl(path: string, overrideBaseUrl?: string): string {
 }
 
 // ==========================================
-// GLOBAL AI SERVER REACHABILITY STATE
+// GLOBAL AI SERVER REACHABILITY & ERROR STATE
 // ==========================================
 let aiOfflineState: boolean =
   !isApiConfigured() ||
   (typeof navigator !== 'undefined' && navigator.onLine === false);
 
+let lastApiErrorState: ApiErrorRecord | null = !isApiConfigured()
+  ? {
+      kind: 'config',
+      summary: 'Config missing',
+      detail: 'No API server URL is configured for this build.',
+      url: '/api/health',
+      time: new Date().toISOString()
+    }
+  : null;
+
 const statusListeners = new Set<(offline: boolean) => void>();
+const errorListeners = new Set<(error: ApiErrorRecord | null) => void>();
 
 function notifyAiStatusListeners() {
   const effective = getEffectiveAiOfflineState();
   statusListeners.forEach((listener) => listener(effective));
+}
+
+function notifyErrorListeners() {
+  errorListeners.forEach((listener) => listener(lastApiErrorState));
+}
+
+export function getLastApiError(): ApiErrorRecord | null {
+  return lastApiErrorState;
+}
+
+export function setLastApiError(error: ApiErrorRecord | null): void {
+  lastApiErrorState = error;
+  notifyErrorListeners();
+}
+
+export function clearLastApiError(): void {
+  if (lastApiErrorState !== null) {
+    lastApiErrorState = null;
+    notifyErrorListeners();
+  }
+}
+
+export function useLastApiError(): ApiErrorRecord | null {
+  const [err, setErr] = useState<ApiErrorRecord | null>(() => lastApiErrorState);
+
+  useEffect(() => {
+    setErr(lastApiErrorState);
+    const listener = (next: ApiErrorRecord | null) => setErr(next);
+    errorListeners.add(listener);
+    return () => {
+      errorListeners.delete(listener);
+    };
+  }, []);
+
+  return err;
 }
 
 function getEffectiveAiOfflineState(): boolean {
@@ -127,11 +188,30 @@ export function markAiOnline(): void {
 
 export function resetAiServerStatus(): void {
   aiOfflineState = !isApiConfigured();
+  if (isApiConfigured()) {
+    lastApiErrorState = null;
+  } else {
+    lastApiErrorState = {
+      kind: 'config',
+      summary: 'Config missing',
+      detail: 'No API server URL is configured for this build.',
+      url: '/api/health',
+      time: new Date().toISOString()
+    };
+  }
+  notifyErrorListeners();
   notifyAiStatusListeners();
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => {
+    setLastApiError({
+      kind: 'network',
+      summary: 'Device Offline',
+      detail: 'Device has no active network connection.',
+      url: apiUrl('/api/health'),
+      time: new Date().toISOString()
+    });
     markAiOffline();
   });
   window.addEventListener('online', () => {
@@ -152,6 +232,72 @@ export function useAiOfflineStatus(): boolean {
   }, []);
 
   return offline;
+}
+
+// ==========================================
+// ERROR CLASSIFICATION HELPER
+// ==========================================
+function isCrossOriginUrl(targetUrl: string): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!/^https?:\/\//i.test(targetUrl)) return false;
+  try {
+    const parsed = new URL(targetUrl);
+    return parsed.origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+export function classifyFetchFailure(
+  url: string,
+  err: unknown,
+  timedOut: boolean
+): ApiErrorRecord {
+  const now = new Date().toISOString();
+  const message = err instanceof Error ? err.message : String(err || '');
+  const name = err instanceof Error ? err.name : '';
+
+  if (timedOut || name === 'TimeoutError' || /timed out/i.test(message)) {
+    return {
+      kind: 'timeout',
+      summary: 'Timeout (10s limit)',
+      detail: 'Request exceeded the 10 second timeout without a server response.',
+      url,
+      time: now
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      kind: 'network',
+      summary: 'Device Offline',
+      detail: 'Device reports no active internet connection.',
+      url,
+      time: now
+    };
+  }
+
+  const looksLikeCorsOrFetchBlock =
+    err instanceof TypeError ||
+    /failed to fetch|load failed|networkerror|cors|preflight/i.test(message);
+
+  if (isCrossOriginUrl(url) && looksLikeCorsOrFetchBlock) {
+    return {
+      kind: 'cors',
+      summary: 'CORS / Connection blocked',
+      detail: `Cross-origin request blocked by CORS policy or server unreachable (${message || 'Failed to fetch'}).`,
+      url,
+      time: now
+    };
+  }
+
+  return {
+    kind: 'network',
+    summary: 'Network Error',
+    detail: message || 'Unable to reach server.',
+    url,
+    time: now
+  };
 }
 
 // ==========================================
@@ -181,6 +327,7 @@ export async function fetchWithTimeoutAndRetry(
   const totalAttempts = Math.max(1, 1 + retries);
   const externalSignal = options.signal;
   let lastError: unknown;
+  let lastClassifiedError: ApiErrorRecord | null = null;
 
   for (let attempt = 0; attempt < totalAttempts; attempt++) {
     if (externalSignal?.aborted) {
@@ -220,9 +367,35 @@ export async function fetchWithTimeoutAndRetry(
       }
 
       if (trackReachability) {
-        if (response.status >= 500) {
-          markAiOffline();
+        if (!response.ok) {
+          let serverError = '';
+          let code = '';
+          try {
+            const payload = await response.clone().json();
+            if (payload && typeof payload === 'object') {
+              serverError = String(payload.error || payload.message || '');
+              code = String(payload.code || '');
+            }
+          } catch {
+            // Non-JSON error body
+          }
+
+          setLastApiError({
+            kind: 'http',
+            status: response.status,
+            summary: `HTTP ${response.status}${code ? ` (${code})` : ''}`,
+            detail: serverError || response.statusText || `Server returned HTTP ${response.status}`,
+            url,
+            time: new Date().toISOString()
+          });
+
+          if (response.status >= 500 || response.status === 404) {
+            markAiOffline();
+          } else {
+            markAiOnline();
+          }
         } else {
+          clearLastApiError();
           markAiOnline();
         }
       }
@@ -238,8 +411,9 @@ export async function fetchWithTimeoutAndRetry(
         throw err;
       }
 
+      lastClassifiedError = classifyFetchFailure(url, err, timedOut);
       lastError = timedOut
-        ? new Error('Request timed out (10s limit reached)')
+        ? new Error(lastClassifiedError.summary)
         : err;
 
       if (attempt < totalAttempts - 1) {
@@ -250,9 +424,12 @@ export async function fetchWithTimeoutAndRetry(
   }
 
   if (trackReachability) {
+    if (lastClassifiedError) {
+      setLastApiError(lastClassifiedError);
+    }
     markAiOffline();
   }
-  throw lastError instanceof Error ? lastError : new Error('Server unreachable');
+  throw lastError instanceof Error ? lastError : new Error(lastClassifiedError?.summary || 'Server unreachable');
 }
 
 /**
@@ -261,6 +438,13 @@ export async function fetchWithTimeoutAndRetry(
  */
 export async function fetchWithAuth(path: string, options: RequestInit = {}): Promise<Response> {
   if (!isApiConfigured()) {
+    setLastApiError({
+      kind: 'config',
+      summary: 'Config missing',
+      detail: 'AI server URL is not configured.',
+      url: path,
+      time: new Date().toISOString()
+    });
     markAiOffline();
     throw new Error('AI server URL is not configured.');
   }
@@ -297,6 +481,8 @@ export interface ApiHealthResult {
   status?: number;
   time?: string;
   error?: string;
+  errorKind?: ApiErrorKind;
+  detail?: string;
 }
 
 /**
@@ -309,12 +495,22 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
     cleanedOverride && cleanedOverride.length > 0 ? cleanedOverride : getApiBaseUrl();
 
   if (Capacitor.isNativePlatform() && !effectiveBase) {
+    const record: ApiErrorRecord = {
+      kind: 'config',
+      summary: 'Config missing',
+      detail: 'No server URL configured for native app.',
+      url: '/api/health',
+      time: new Date().toISOString()
+    };
+    setLastApiError(record);
     markAiOffline();
     return {
       ok: false,
       durationMs: 0,
       url: '/api/health',
-      error: 'No server URL configured for native app.'
+      errorKind: 'config',
+      error: record.summary,
+      detail: record.detail
     };
   }
 
@@ -332,7 +528,10 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
 
     if (response.ok) {
       const data = await response.json().catch(() => ({}));
-      if (isTestingActiveTarget) markAiOnline();
+      if (isTestingActiveTarget) {
+        clearLastApiError();
+        markAiOnline();
+      }
       return {
         ok: true,
         durationMs,
@@ -342,21 +541,59 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
       };
     }
 
+    let serverError = '';
+    let code = '';
+    try {
+      const errBody = await response.json();
+      if (errBody && typeof errBody === 'object') {
+        serverError = String(errBody.error || errBody.message || '');
+        code = String(errBody.code || '');
+      }
+    } catch {
+      // Ignore parse error
+    }
+
+    const summary = `HTTP ${response.status}${code ? ` (${code})` : ''}`;
+    const detail = serverError || response.statusText || `Server returned HTTP ${response.status}`;
+
+    if (isTestingActiveTarget) {
+      setLastApiError({
+        kind: 'http',
+        status: response.status,
+        summary,
+        detail,
+        url: targetUrl,
+        time: new Date().toISOString()
+      });
+    }
+
     return {
       ok: false,
       durationMs,
       url: targetUrl,
       status: response.status,
-      error: `HTTP ${response.status} ${response.statusText}`.trim()
+      errorKind: 'http',
+      error: summary,
+      detail
     };
   } catch (err: any) {
     const durationMs = Math.round(performance.now() - start);
-    if (isTestingActiveTarget) markAiOffline();
+    const classified = classifyFetchFailure(
+      targetUrl,
+      err,
+      Boolean(err instanceof Error && /timed out/i.test(err.message))
+    );
+    if (isTestingActiveTarget) {
+      setLastApiError(classified);
+      markAiOffline();
+    }
     return {
       ok: false,
       durationMs,
       url: targetUrl,
-      error: err?.message || 'Connection failed'
+      errorKind: classified.kind,
+      error: classified.summary,
+      detail: classified.detail
     };
   }
 }

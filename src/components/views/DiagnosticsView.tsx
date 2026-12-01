@@ -26,7 +26,13 @@ import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
-import { getApiBaseUrl, testApiHealth } from '../../utils/api';
+import {
+  getApiBaseUrl,
+  testApiHealth,
+  useAiOfflineStatus,
+  useLastApiError,
+  type ApiErrorKind
+} from '../../utils/api';
 import {
   getLastSignInError,
   clearLastSignInError,
@@ -85,13 +91,17 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
   const [micPermState, setMicPermState] = useState<string>('checking...');
   const [motionSupported, setMotionSupported] = useState<boolean>(false);
 
-  // Server health test state
+  // Server health test & AI connection state
+  const aiOffline = useAiOfflineStatus();
+  const lastApiError = useLastApiError();
   const [serverTesting, setServerTesting] = useState<boolean>(false);
   const [serverTestResult, setServerTestResult] = useState<{
     status: 'idle' | 'ok' | 'error';
     message: string;
+    detail?: string;
+    errorKind?: ApiErrorKind;
     durationMs?: number;
-  }>({ status: 'idle', message: 'Not tested yet' });
+  }>({ status: 'idle', message: 'Testing server connection...' });
 
   // Copy report state
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
@@ -106,6 +116,7 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
 
   useEffect(() => {
     loadDiagnostics();
+    handleTestServer();
     const unsubCal = subscribeCalendarState(() => {
       setCalendarState(getDeviceCalendarState(user?.uid));
     });
@@ -295,6 +306,8 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
       setServerTestResult({
         status: 'error',
         message: `${res.error || 'Connection failed'} (${res.durationMs}ms)`,
+        detail: res.detail,
+        errorKind: res.errorKind,
         durationMs: res.durationMs
       });
     }
@@ -414,7 +427,9 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
       '',
       '[API SERVER]',
       `Server URL in Use: ${getApiBaseUrl() || (Capacitor.isNativePlatform() ? 'Not configured' : 'Same-origin relative (/api)')}`,
-      `Server Health Test: ${serverTestResult.message}`,
+      `AI Connection Status: ${aiOffline ? (lastApiError ? `Offline (${lastApiError.summary})` : 'Offline') : lastApiError ? `Degraded (${lastApiError.summary})` : 'Online'}`,
+      `Last API Error: ${lastApiError ? `[${lastApiError.kind.toUpperCase()}] ${lastApiError.summary} — ${lastApiError.detail} (${lastApiError.url} at ${lastApiError.time})` : 'None'}`,
+      `Server Health Test: ${serverTestResult.message}${serverTestResult.detail ? ` — ${serverTestResult.detail}` : ''}`,
       '',
       '[GOOGLE CALENDAR SYNC]',
       `Calendar Permission: ${calendarPerm}`,
@@ -869,6 +884,21 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
               API Server & Health
             </h3>
           </div>
+          <span
+            className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
+              !aiOffline && !lastApiError
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {!aiOffline && !lastApiError
+              ? 'Online'
+              : lastApiError
+                ? lastApiError.kind.toUpperCase()
+                : serverTestResult.errorKind
+                  ? serverTestResult.errorKind.toUpperCase()
+                  : 'OFFLINE'}
+          </span>
         </div>
 
         <div className="space-y-2 text-xs">
@@ -877,6 +907,43 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
             <p className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 break-all">
               {serverUrlDisplay}
             </p>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">AI Connection Status</span>
+              <span
+                className={`font-bold ${
+                  !aiOffline && !lastApiError
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {!aiOffline && !lastApiError
+                  ? 'Online'
+                  : lastApiError?.summary ||
+                    (serverTestResult.status === 'error' ? serverTestResult.message : 'Checking...')}
+              </span>
+            </div>
+
+            {lastApiError && (
+              <div className="pt-1.5 border-t border-[var(--md-sys-color-outline-variant)]/15 space-y-1 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">Error Type</span>
+                  <span className="font-mono font-bold uppercase text-rose-600 dark:text-rose-400">
+                    {lastApiError.kind === 'http' && lastApiError.status
+                      ? `HTTP ${lastApiError.status}`
+                      : lastApiError.kind.toUpperCase()}
+                  </span>
+                </div>
+                <p className="text-rose-700 dark:text-rose-300 font-medium break-words">
+                  {lastApiError.detail}
+                </p>
+                <p className="font-mono text-[10px] text-slate-500 dark:text-slate-400 break-all">
+                  Target: {lastApiError.url} • {new Date(lastApiError.time).toLocaleTimeString()}
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-1">
@@ -889,13 +956,18 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
               )}
               {serverTestResult.status === 'error' && (
                 <span className="text-rose-500 font-bold flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3" /> Error
+                  <AlertTriangle className="w-3 h-3" /> {serverTestResult.errorKind ? serverTestResult.errorKind.toUpperCase() : 'Error'}
                 </span>
               )}
             </div>
-            <p className="font-mono text-[11px] text-slate-600 dark:text-slate-300 pt-0.5">
+            <p className="font-mono text-[11px] text-slate-700 dark:text-slate-300 pt-0.5 break-words">
               {serverTestResult.message}
             </p>
+            {serverTestResult.status === 'error' && serverTestResult.detail && (
+              <p className="text-[11px] text-rose-600 dark:text-rose-400 break-words">
+                {serverTestResult.detail}
+              </p>
+            )}
           </div>
         </div>
 

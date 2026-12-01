@@ -23,32 +23,53 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT || 3000);
+app.set('trust proxy', 1);
 
-// CORS configuration explicitly allowing Android Capacitor WebView origins, localhost dev, and deployed app URLs
+// Build explicit allowlist of Capacitor, localhost, and deployed app origins
 const envDeployedOrigins = [
   process.env.DEPLOYED_APP_URL,
   process.env.APP_URL,
   process.env.SHARED_APP_URL,
+  process.env.VITE_API_BASE_URL,
 ]
   .filter((u): u is string => Boolean(u && u !== 'MY_APP_URL' && /^https?:\/\//i.test(u)))
   .map((u) => u.trim().replace(/\/+$/, ''));
 
 const allowedOrigins = new Set([
   'https://localhost',
-  'capacitor://localhost',
   'http://localhost',
+  'capacitor://localhost',
   'http://localhost:3000',
+  'https://localhost:3000',
   'http://127.0.0.1:3000',
   'https://ais-pre-47osqfkrime6nk6wumkeb2-981367796718.asia-southeast1.run.app',
   'https://ais-dev-47osqfkrime6nk6wumkeb2-981367796718.asia-southeast1.run.app',
   ...envDeployedOrigins,
 ]);
 
-function isAllowedOrigin(origin?: string): boolean {
+function isAllowedOrigin(origin: string | undefined, req: express.Request): boolean {
   if (!origin) return true; // Native/curl/same-origin requests without Origin header
   const normalized = origin.trim().replace(/\/+$/, '');
   if (allowedOrigins.has(normalized)) return true;
+
+  // Allow the app's own URL dynamically based on incoming Host / X-Forwarded-Host
+  const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+  const host = forwardedHost || req.headers.host;
+  const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+  const proto = forwardedProto || req.protocol || 'https';
+  if (host) {
+    const selfHttpOrigin = `http://${host}`.replace(/\/+$/, '');
+    const selfHttpsOrigin = `https://${host}`.replace(/\/+$/, '');
+    const selfProtoOrigin = `${proto}://${host}`.replace(/\/+$/, '');
+    if (
+      normalized === selfProtoOrigin ||
+      normalized === selfHttpsOrigin ||
+      normalized === selfHttpOrigin
+    ) {
+      return true;
+    }
+  }
 
   try {
     const parsed = new URL(normalized);
@@ -67,20 +88,28 @@ function isAllowedOrigin(origin?: string): boolean {
   return false;
 }
 
-const corsOptions: cors.CorsOptions = {
-  origin: (origin, callback) => {
-    if (isAllowedOrigin(origin)) {
-      return callback(null, true);
-    }
-    return callback(null, false);
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-};
+const corsMiddleware = cors((req, callback) => {
+  const expressReq = req as express.Request;
+  const origin = expressReq.headers.origin;
+  const allowed = isAllowedOrigin(origin, expressReq);
+  if (!allowed && origin) {
+    console.warn(`[CORS] Rejected request origin="${origin}" path=${expressReq.originalUrl || expressReq.url || '/'}`);
+  }
+  callback(null, {
+    origin: allowed ? origin || true : false,
+    credentials: true,
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Authorization', 'Content-Type'],
+    optionsSuccessStatus: 204,
+    preflightContinue: false,
+  });
+});
 
-app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
+// 1 & 2. Apply CORS middleware and answer OPTIONS preflight with 204 BEFORE any auth checks
+app.use(corsMiddleware);
+app.options('*', corsMiddleware, (_req, res) => {
+  res.sendStatus(204);
+});
 
 // Allow up to 15MB payloads for compressed base64 photos and audio memos
 app.use(express.json({ limit: '15mb' }));
@@ -89,7 +118,7 @@ app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 /**
  * Verify Firebase ID Token passed in Authorization header: Bearer <idToken>
  */
-async function verifyFirebaseToken(authHeader?: string): Promise<{ uid: string; email?: string } | null> {
+async function verifyFirebaseToken(authHeader?: string): Promise<{ uid: string; email?: string; authFailureReason?: string } | null> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return null;
   }
@@ -109,6 +138,7 @@ async function verifyFirebaseToken(authHeader?: string): Promise<{ uid: string; 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken: token }),
+        signal: AbortSignal.timeout(8000),
       }
     );
 
@@ -143,7 +173,9 @@ async function requireAuthAndUsageRateLimit(
 
     if (!user) {
       return res.status(401).json({
-        error: 'Unauthorized: A valid Firebase ID token is required in the Authorization header.',
+        error: authHeader
+          ? 'Unauthorized: Firebase ID token is invalid or expired.'
+          : 'Unauthorized: Missing Bearer Authorization header.',
         code: 'UNAUTHORIZED'
       });
     }
@@ -179,7 +211,9 @@ async function requireAuthAndRateLimit(req: express.Request, res: express.Respon
 
     if (!user) {
       return res.status(401).json({
-        error: 'Unauthorized: A valid Firebase ID token is required in the Authorization header.',
+        error: authHeader
+          ? 'Unauthorized: Firebase ID token is invalid or expired.'
+          : 'Unauthorized: Missing Bearer Authorization header.',
         code: 'UNAUTHORIZED'
       });
     }
@@ -226,13 +260,49 @@ const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // 2 MB
 
 // ==========================================
-// HEALTH CHECK ROUTE (Public, no auth)
+// 3. PUBLIC HEALTH CHECK ROUTE (No auth, with CORS headers)
 // ==========================================
 app.get('/api/health', (_req, res) => {
-  res.json({
+  res.status(200).json({
+    status: 'ok',
     ok: true,
     time: new Date().toISOString()
   });
+});
+
+// ==========================================
+// 4. LOG EVERY FAILED /api/ai REQUEST (status code + reason)
+// ==========================================
+app.use('/api/ai', (req, res, next) => {
+  let capturedReason: string | undefined;
+  const originalJson = res.json.bind(res);
+
+  res.json = ((body: unknown) => {
+    if (body && typeof body === 'object') {
+      const record = body as Record<string, unknown>;
+      if (typeof record.error === 'string' && record.error) {
+        capturedReason = record.error;
+      } else if (typeof record.message === 'string' && record.message) {
+        capturedReason = record.message;
+      } else if (typeof record.code === 'string' && record.code) {
+        capturedReason = record.code;
+      }
+    }
+    return originalJson(body);
+  }) as typeof res.json;
+
+  res.on('finish', () => {
+    if (res.statusCode >= 400) {
+      const uid = (req as any).user?.uid || 'unauthenticated';
+      const origin = req.headers.origin || 'none';
+      const reason = capturedReason || res.statusMessage || 'Request failed';
+      console.error(
+        `[/api/ai FAILED] ${req.method} ${req.originalUrl} status=${res.statusCode} reason="${reason}" user=${uid} origin=${origin}`
+      );
+    }
+  });
+
+  next();
 });
 
 // ==========================================
@@ -278,7 +348,6 @@ app.post('/api/ai/parse', requireAuthAndRateLimit, async (req, res) => {
     const result = await parseQuickLog(body);
     res.json(result);
   } catch (err: any) {
-    console.error('Express /api/ai/parse Error:', err);
     res.status(500).json({ error: err.message || 'Failed to parse quick log', code: 'PARSE_ERROR' });
   }
 });
@@ -299,7 +368,6 @@ app.post('/api/ai/highlights', requireAuthAndRateLimit, async (req, res) => {
       status: 'ok',
     });
   } catch (err: any) {
-    console.error('Express /api/ai/highlights Error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate highlights', code: 'AI_ERROR' });
   }
 });
@@ -323,7 +391,6 @@ app.post('/api/ai/scan', requireAuthAndRateLimit, async (req, res) => {
     const result = await scanPhotoFeature(body);
     res.json(result);
   } catch (err: any) {
-    console.error('Express /api/ai/scan Error:', err);
     res.status(500).json({ error: err.message || 'Failed to scan image', code: 'SCAN_ERROR' });
   }
 });
@@ -339,7 +406,6 @@ app.post('/api/ai/alerts', requireAuthAndRateLimit, async (req, res) => {
     const reason = await generateSmartAlertReason(body);
     res.json({ reason });
   } catch (err: any) {
-    console.error('Express /api/ai/alerts Error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate alert reason', code: 'ALERT_ERROR' });
   }
 });
@@ -352,7 +418,6 @@ app.all(['/api/ai/tip', '/api/ai/tip/next'], requireAuthAndRateLimit, async (req
     const tip = await generateDailyTip(recentTips);
     res.json(tip);
   } catch (err: any) {
-    console.error('Express /api/ai/tip Error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate tip', code: 'TIP_ERROR' });
   }
 });
@@ -364,7 +429,6 @@ app.post('/api/ai/checklist', requireAuthAndRateLimit, async (req, res) => {
     const result = await generateWeeklyServiceChecklist(body);
     res.json(result);
   } catch (err: any) {
-    console.error('Express /api/ai/checklist Error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate service checklist', code: 'CHECKLIST_ERROR' });
   }
 });
@@ -374,16 +438,26 @@ app.use('/api/ai', requireAuthAndRateLimit, (_req, res) => {
   res.status(404).json({ error: 'Unknown AI endpoint.', code: 'NOT_FOUND' });
 });
 
-// Serve static frontend build from dist folder
-const distPath = path.resolve(__dirname, 'dist');
-app.use(express.static(distPath));
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distPath, 'index.html'));
+    });
+  }
 
-// Fallback to index.html for SPA routing
-app.get('*', (req, res) => {
-  res.sendFile(path.resolve(distPath, 'index.html'));
-});
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Zippo Refill Tracker Express Server running on port ${PORT}`);
+    console.log(`Fast model: ${FAST_MODEL}, Smart model: ${SMART_MODEL}`);
+  });
+}
 
-app.listen(PORT, () => {
-  console.log(`Zippo Refill Tracker Express Server running on port ${PORT}`);
-  console.log(`Fast model: ${FAST_MODEL}, Smart model: ${SMART_MODEL}`);
-});
+startServer();

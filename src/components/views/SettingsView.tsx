@@ -46,7 +46,8 @@ import {
   isApiConfigured,
   saveCustomServerUrl,
   testApiHealth,
-  useAiOfflineStatus
+  useAiOfflineStatus,
+  useLastApiError
 } from '../../utils/api';
 import { authenticateWithBiometrics } from '../../utils/appLock';
 import { GoogleCalendarCard } from '../GoogleCalendarCard';
@@ -124,6 +125,7 @@ export function SettingsView() {
 
   // AI settings & advanced server override
   const aiOffline = useAiOfflineStatus();
+  const lastApiError = useLastApiError();
   const [aiEnabled, setAiEnabled] = useState<boolean>(
     profile?.aiEnabled ?? true
   );
@@ -167,9 +169,9 @@ export function SettingsView() {
       setServerTestFeedback({ ok: true, message: msg });
       showToast(`Server reachable (${res.durationMs}ms)`, 'success');
     } else {
-      const msg = res.error || 'Connection failed';
+      const msg = res.detail ? `${res.error || 'Error'}: ${res.detail}` : res.error || 'Connection failed';
       setServerTestFeedback({ ok: false, message: msg });
-      showToast(`Server unreachable: ${msg}`, 'error');
+      showToast(`Server unreachable: ${res.error || msg}`, 'error');
     }
     setTestingServerConnection(false);
   };
@@ -854,9 +856,11 @@ export function SettingsView() {
 
         {/* Friendly AI Offline notice */}
         {aiEnabled && aiOffline && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
-            <WifiOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>AI is offline. Core tracking works normally.</span>
+          <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+            <WifiOff className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+            <span>
+              AI is offline{lastApiError ? ` (${lastApiError.summary})` : ''}. Core tracking works normally.
+            </span>
           </div>
         )}
 

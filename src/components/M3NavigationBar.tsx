@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 interface M3NavigationBarProps {
   activeView: ActiveView;
   onNavigate: (view: ActiveView) => void;
+  launchIntroActive?: boolean;
 }
 
 interface NavItem {
@@ -23,7 +24,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'lighters', label: 'Lighters', icon: Shield }
 ];
 
-export function M3NavigationBar({ activeView, onNavigate }: M3NavigationBarProps) {
+export function M3NavigationBar({ activeView, onNavigate, launchIntroActive = false }: M3NavigationBarProps) {
   // Hide bottom navigation in layout editing mode
   if (activeView === 'layout') {
     return null;
@@ -37,7 +38,9 @@ export function M3NavigationBar({ activeView, onNavigate }: M3NavigationBarProps
   return (
     <nav
       aria-label="Material 3 Navigation Bar"
-      className="fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-sys-color-surface-container)] border-t border-[var(--md-sys-color-outline-variant)]/20 shadow-lg select-none safe-pb"
+      className={`fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-sys-color-surface-container)] border-t border-[var(--md-sys-color-outline-variant)]/20 shadow-lg select-none safe-pb ${
+        launchIntroActive ? 'zippo-launch-sharpen-bar' : ''
+      }`}
     >
       <div className="max-w-md mx-auto h-20 px-2 flex items-center justify-around">
         {NAV_ITEMS.map((item) => {

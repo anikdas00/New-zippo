@@ -300,3 +300,101 @@
 .safe-sheet-max-h {
   max-height: calc(100dvh - var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) - 16px);
 }
+
+/* Fresh App Launch Intro (CSS filter + transform + opacity only, non-blocking) */
+@keyframes zippoLaunchSharpen {
+  0% {
+    filter: blur(20px) brightness(0.72);
+    transform: scale(1.02);
+  }
+  100% {
+    filter: blur(0px) brightness(1);
+    transform: scale(1);
+  }
+}
+
+@keyframes zippoLaunchSharpenBar {
+  0% {
+    filter: blur(20px) brightness(0.72);
+  }
+  100% {
+    filter: blur(0px) brightness(1);
+  }
+}
+
+@keyframes zippoLaunchLogoGlow {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(8px);
+    filter: drop-shadow(0 0 0px rgba(249, 115, 22, 0));
+  }
+  32% {
+    opacity: 0.96;
+    transform: scale(1.03) translateY(0);
+    filter: drop-shadow(0 0 26px rgba(249, 115, 22, 0.72)) drop-shadow(0 0 54px rgba(234, 88, 12, 0.42));
+  }
+  70% {
+    opacity: 0.85;
+    transform: scale(1) translateY(0);
+    filter: drop-shadow(0 0 18px rgba(249, 115, 22, 0.45));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04) translateY(-4px);
+    filter: drop-shadow(0 0 0px rgba(249, 115, 22, 0));
+  }
+}
+
+@keyframes zippoLaunchHalo {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+    filter: blur(22px);
+  }
+  35% {
+    opacity: 0.55;
+    transform: scale(1.08);
+    filter: blur(28px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+    filter: blur(32px);
+  }
+}
+
+.zippo-launch-sharpen {
+  animation: zippoLaunchSharpen 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: filter, transform;
+}
+
+.zippo-launch-sharpen-bar {
+  animation: zippoLaunchSharpenBar 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: filter;
+}
+
+.zippo-launch-logo-glow {
+  animation: zippoLaunchLogoGlow 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: filter, transform, opacity;
+}
+
+.zippo-launch-halo {
+  animation: zippoLaunchHalo 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: filter, transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zippo-launch-sharpen,
+  .zippo-launch-sharpen-bar,
+  .zippo-launch-logo-glow,
+  .zippo-launch-halo {
+    animation: none !important;
+    filter: none !important;
+    transform: none !important;
+  }
+
+  .zippo-launch-logo-overlay {
+    display: none !important;
+  }
+}
+

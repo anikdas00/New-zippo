@@ -54,6 +54,13 @@ import { GoogleCalendarCard } from '../GoogleCalendarCard';
 import { CalendarConfirmModal } from '../CalendarConfirmModal';
 import { hasGoogleCalendarToken, markGoogleCalendarTokenExpired } from '../../utils/googleCalendarApi';
 import { getDeviceCalendarState } from '../../utils/calendarSync';
+import {
+  isStartupSoundEnabled,
+  setStartupSoundEnabled,
+  isStartupAnimationEnabled,
+  setStartupAnimationEnabled,
+  prefersReducedMotion
+} from '../../utils/launchIntro';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -76,6 +83,11 @@ export function SettingsView() {
   const [motionEnabled, setMotionEnabled] = useState<boolean>(
     profile?.motionEnabled ?? true
   );
+  const [startupSound, setStartupSound] = useState<boolean>(() => isStartupSoundEnabled());
+  const [startupAnimation, setStartupAnimation] = useState<boolean>(() =>
+    isStartupAnimationEnabled()
+  );
+  const reducedMotionActive = prefersReducedMotion();
   const [appVersionStr, setAppVersionStr] = useState<string>('1.0.0 (1)');
 
   useEffect(() => {
@@ -581,6 +593,80 @@ export function SettingsView() {
         <p className="text-[11px] text-slate-400 italic">
           Default is System, automatically following your phone’s operating system dark/light mode.
         </p>
+      </div>
+
+      {/* 1b. Launch Intro Preferences */}
+      <div className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-3">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          Launch Intro
+        </h3>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              Startup sound
+            </p>
+            <p className="text-[11px] text-slate-400">
+              Play a Zippo click-open &amp; flick when the app launches
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={startupSound}
+            aria-label="Startup sound"
+            onClick={() => {
+              const next = !startupSound;
+              setStartupSound(next);
+              setStartupSoundEnabled(next);
+            }}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
+              startupSound ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
+            }`}
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                startupSound ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              Startup animation
+            </p>
+            <p className="text-[11px] text-slate-400">
+              Soft blur-to-clear sharpen with flame-glow logo on launch
+            </p>
+            {startupAnimation && reducedMotionActive && (
+              <p className="text-[10px] text-amber-500 mt-0.5">
+                Skipped automatically while system Reduce Motion is enabled.
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={startupAnimation}
+            aria-label="Startup animation"
+            onClick={() => {
+              const next = !startupAnimation;
+              setStartupAnimation(next);
+              setStartupAnimationEnabled(next);
+            }}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
+              startupAnimation ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
+            }`}
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                startupAnimation ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {/* 2. Fuel & Currency Defaults */}

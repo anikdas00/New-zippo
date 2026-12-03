@@ -70,6 +70,7 @@ interface HomeViewProps {
   onNavigate: (view: ActiveView) => void;
   isLayoutMode?: boolean;
   onExitLayoutMode?: () => void;
+  launchIntroActive?: boolean;
 }
 
 // Helper to get corresponding icon for each layout tile
@@ -276,7 +277,12 @@ function TilePreview({ item }: { item: LayoutItemConfig }) {
   );
 }
 
-export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }: HomeViewProps) {
+export function HomeView({
+  onNavigate,
+  isLayoutMode = false,
+  onExitLayoutMode,
+  launchIntroActive = false
+}: HomeViewProps) {
   const {
     profile,
     layoutSettings,
@@ -747,44 +753,46 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
 
   // NORMAL MODE: 2-column responsive grid with smart alerts banner at the top
   return (
-    <div className="pb-16 animate-in fade-in duration-200 space-y-3.5">
-      <SmartAlertsBanner />
+    <div className="pb-16 animate-in fade-in duration-200">
+      <div className={`space-y-3.5 ${launchIntroActive ? 'zippo-launch-sharpen' : ''}`}>
+        <SmartAlertsBanner />
 
-      {showCalendarPausedBanner && (
-        <button
-          type="button"
-          onClick={handleReconnectCalendarBanner}
-          disabled={reconnectingCalendar}
-          className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-800/70 text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 transition-colors cursor-pointer disabled:opacity-60"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Calendar className="w-4 h-4 text-amber-500 shrink-0" />
-            <span className="truncate">
-              {reconnectingCalendar
-                ? 'Reconnecting and syncing calendar...'
-                : 'Calendar sync paused. Tap to reconnect'}
-            </span>
+        {showCalendarPausedBanner && (
+          <button
+            type="button"
+            onClick={handleReconnectCalendarBanner}
+            disabled={reconnectingCalendar}
+            className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-800/70 text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Calendar className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="truncate">
+                {reconnectingCalendar
+                  ? 'Reconnecting and syncing calendar...'
+                  : 'Calendar sync paused. Tap to reconnect'}
+              </span>
+            </div>
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 ${
+                reconnectingCalendar ? 'animate-spin' : ''
+              }`}
+            />
+          </button>
+        )}
+
+        {isAiEnabled && aiOffline && (
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300">
+            <WifiOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+            <span>AI is offline — fuel tracking continues normally.</span>
           </div>
-          <RefreshCw
-            className={`w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 ${
-              reconnectingCalendar ? 'animate-spin' : ''
-            }`}
-          />
-        </button>
-      )}
+        )}
 
-      {isAiEnabled && aiOffline && (
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300">
-          <WifiOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-          <span>AI is offline — fuel tracking continues normally.</span>
+        <div className="grid grid-cols-2 gap-3.5">
+          {localLayout.map((item) => renderItemContent(item))}
         </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3.5">
-        {localLayout.map((item) => renderItemContent(item))}
       </div>
 
-      {/* Log Refill Modal with typed verification ("add") */}
+      {/* Log Refill Modal with typed verification ("add") — outside blur wrapper */}
       <LogRefillModal
         isOpen={isLogModalOpen}
         onClose={() => setIsLogModalOpen(false)}

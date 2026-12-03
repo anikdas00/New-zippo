@@ -8,9 +8,10 @@ import { ActiveView } from '../types';
 interface HeaderProps {
   activeView: ActiveView;
   onNavigate: (view: ActiveView) => void;
+  launchIntroActive?: boolean;
 }
 
-export function Header({ activeView, onNavigate }: HeaderProps) {
+export function Header({ activeView, onNavigate, launchIntroActive = false }: HeaderProps) {
   const { user } = useAuth();
   const { syncStatus } = useData();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -21,7 +22,11 @@ export function Header({ activeView, onNavigate }: HeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full safe-pt bg-[var(--md-sys-color-surface)]/95 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 transition-colors">
+    <header
+      className={`sticky top-0 z-40 w-full safe-pt bg-[var(--md-sys-color-surface)]/95 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 transition-colors ${
+        launchIntroActive ? 'zippo-launch-sharpen-bar' : ''
+      }`}
+    >
       <div className="max-w-md mx-auto px-4 h-16 flex items-center justify-between">
         {/* Brand / Logo (Material 3 Top App Bar Style) */}
         <button

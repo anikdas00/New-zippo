@@ -24,6 +24,8 @@ import {
 } from './utils/notifications';
 import { NotificationPermissionModal } from './components/NotificationPermissionModal';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Flame } from 'lucide-react';
+import { consumeLaunchVisualIntro, playZippoStartupSound } from './utils/launchIntro';
 
 // Lazy-load heavier views for instant startup and optimal memory
 const SmartInsightsView = lazy(() =>
@@ -64,6 +66,29 @@ function MainApp() {
     isOpen: boolean;
     status: string;
   }>({ isOpen: false, status: 'prompt' });
+  const [launchIntroActive, setLaunchIntroActive] = useState(false);
+
+  // Play Zippo click-open sound once on fresh app launch (non-blocking)
+  useEffect(() => {
+    void playZippoStartupSound();
+  }, []);
+
+  // Activate blur-to-clear + flame-glow intro once on fresh launch when home is ready
+  useEffect(() => {
+    if (loading || !user) return;
+    if (consumeLaunchVisualIntro()) {
+      setLaunchIntroActive(true);
+    }
+  }, [loading, user]);
+
+  // Auto-clear launch intro overlay/classes right after the 0.8s sharpen finishes
+  useEffect(() => {
+    if (!launchIntroActive) return;
+    const timer = window.setTimeout(() => {
+      setLaunchIntroActive(false);
+    }, 860);
+    return () => window.clearTimeout(timer);
+  }, [launchIntroActive]);
 
   // Sync native Android status bar, splash screen, and theme
   useEffect(() => {
@@ -220,7 +245,11 @@ function MainApp() {
   return (
     <div className="min-h-screen bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] flex flex-col antialiased selection:bg-[var(--md-sys-color-primary-container)] selection:text-[var(--md-sys-color-on-primary-container)]">
       {/* Fixed Sticky Header */}
-      <Header activeView={activeView} onNavigate={handleNavigate} />
+      <Header
+        activeView={activeView}
+        onNavigate={handleNavigate}
+        launchIntroActive={launchIntroActive}
+      />
 
       {/* Main View Container with smooth transition */}
       <main className="flex-1 w-full max-w-md mx-auto px-4 pt-4 safe-main-pb">
@@ -245,7 +274,12 @@ function MainApp() {
                 </div>
               }
             >
-              {activeView === 'home' && <HomeView onNavigate={handleNavigate} />}
+              {activeView === 'home' && (
+                <HomeView
+                  onNavigate={handleNavigate}
+                  launchIntroActive={launchIntroActive}
+                />
+              )}
               {activeView === 'insights' && (
                 <SmartInsightsView
                   onBack={() => handleNavigate('home')}
@@ -309,8 +343,32 @@ function MainApp() {
       {/* Android Native Biometric & Device Screen Lock Overlay */}
       <AppLockScreen />
 
+      {/* Non-blocking soft flame-glow logo fade-in during fresh launch sharpen */}
+      {launchIntroActive && (
+        <div
+          aria-hidden="true"
+          className="zippo-launch-logo-overlay fixed inset-0 z-30 pointer-events-none flex items-center justify-center"
+        >
+          <div className="relative flex flex-col items-center">
+            <div className="zippo-launch-halo absolute -inset-8 rounded-full bg-gradient-to-tr from-amber-500/55 via-orange-500/45 to-yellow-400/35" />
+            <div className="zippo-launch-logo-glow relative flex flex-col items-center gap-2">
+              <div className="w-16 h-16 rounded-[20px] bg-gradient-to-br from-amber-500 via-orange-500 to-red-600 text-white flex items-center justify-center shadow-xl border border-amber-300/40">
+                <Flame className="w-8 h-8 fill-current" />
+              </div>
+              <span className="text-xs font-extrabold tracking-widest uppercase text-amber-200 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]">
+                Zippo Refill
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Material 3 Bottom Navigation Bar */}
-      <M3NavigationBar activeView={activeView} onNavigate={handleNavigate} />
+      <M3NavigationBar
+        activeView={activeView}
+        onNavigate={handleNavigate}
+        launchIntroActive={launchIntroActive}
+      />
 
       {/* Pre-Permission Notification Rationale Screen */}
       <NotificationPermissionModal

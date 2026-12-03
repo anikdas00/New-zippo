@@ -71,6 +71,7 @@ interface HomeViewProps {
   isLayoutMode?: boolean;
   onExitLayoutMode?: () => void;
   launchIntroActive?: boolean;
+  onLaunchIntroEnd?: () => void;
 }
 
 // Helper to get corresponding icon for each layout tile
@@ -281,7 +282,8 @@ export function HomeView({
   onNavigate,
   isLayoutMode = false,
   onExitLayoutMode,
-  launchIntroActive = false
+  launchIntroActive = false,
+  onLaunchIntroEnd
 }: HomeViewProps) {
   const {
     profile,
@@ -751,10 +753,20 @@ export function HomeView({
     );
   }
 
+  const handleLaunchAnimationEnd = (e: React.AnimationEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget && e.animationName === 'zippoLaunchSharpen') {
+      e.currentTarget.classList.remove('zippo-launch-sharpen');
+      onLaunchIntroEnd?.();
+    }
+  };
+
   // NORMAL MODE: 2-column responsive grid with smart alerts banner at the top
   return (
     <div className="pb-16 animate-in fade-in duration-200">
-      <div className={`space-y-3.5 ${launchIntroActive ? 'zippo-launch-sharpen' : ''}`}>
+      <div
+        onAnimationEnd={handleLaunchAnimationEnd}
+        className={`space-y-3.5 ${launchIntroActive ? 'zippo-launch-sharpen' : ''}`}
+      >
         <SmartAlertsBanner />
 
         {showCalendarPausedBanner && (

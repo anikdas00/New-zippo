@@ -373,14 +373,21 @@
   will-change: filter;
 }
 
+.zippo-launch-logo-overlay {
+  pointer-events: none;
+  touch-action: none;
+}
+
 .zippo-launch-logo-glow {
-  animation: zippoLaunchLogoGlow 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: zippoLaunchLogoGlow 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: filter, transform, opacity;
+  pointer-events: none;
 }
 
 .zippo-launch-halo {
-  animation: zippoLaunchHalo 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: zippoLaunchHalo 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: filter, transform, opacity;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

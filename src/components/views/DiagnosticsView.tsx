@@ -27,10 +27,11 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import {
-  getApiBaseUrl,
+  getServerUrlInfo,
   testApiHealth,
   useAiOfflineStatus,
   useLastApiError,
+  useLastHealthResult,
   type ApiErrorKind
 } from '../../utils/api';
 import {
@@ -94,9 +95,11 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
   // Server health test & AI connection state
   const aiOffline = useAiOfflineStatus();
   const lastApiError = useLastApiError();
+  const lastHealthResult = useLastHealthResult();
   const [serverTesting, setServerTesting] = useState<boolean>(false);
   const [serverTestResult, setServerTestResult] = useState<{
     status: 'idle' | 'ok' | 'error';
+    httpStatus?: number;
     message: string;
     detail?: string;
     errorKind?: ApiErrorKind;
@@ -299,13 +302,17 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
     if (res.ok) {
       setServerTestResult({
         status: 'ok',
-        message: `OK (${res.durationMs}ms) — Server verified at ${res.time ? new Date(res.time).toLocaleTimeString() : 'OK'}`,
+        httpStatus: res.status ?? 200,
+        message: `HTTP ${res.status ?? 200} OK (${res.durationMs}ms)`,
         durationMs: res.durationMs
       });
     } else {
       setServerTestResult({
         status: 'error',
-        message: `${res.error || 'Connection failed'} (${res.durationMs}ms)`,
+        httpStatus: res.status,
+        message: res.status
+          ? `HTTP ${res.status} (${res.errorKind?.toUpperCase() || 'HTTP'}, ${res.durationMs}ms)`
+          : `${res.errorKind?.toUpperCase() || 'ERROR'}: ${res.error || 'Connection failed'} (${res.durationMs}ms)`,
         detail: res.detail,
         errorKind: res.errorKind,
         durationMs: res.durationMs
@@ -383,6 +390,18 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
     ? getLoginErrorHint(lastError.code, lastError.message)
     : null;
 
+  const serverUrlInfo = getServerUrlInfo();
+  const serverUrlDisplay = serverUrlInfo.url;
+  const serverSourceLabel = serverUrlInfo.source === 'custom' ? 'Custom' : 'Default';
+
+  const lastHealthDisplay = lastHealthResult
+    ? lastHealthResult.ok
+      ? `HTTP ${lastHealthResult.status ?? 200} OK (${lastHealthResult.durationMs}ms)`
+      : lastHealthResult.status
+        ? `HTTP ${lastHealthResult.status} (${lastHealthResult.errorKind?.toUpperCase() || 'HTTP'}, ${lastHealthResult.durationMs}ms)`
+        : `${lastHealthResult.errorKind?.toUpperCase() || 'ERROR'} — ${lastHealthResult.error || 'Connection failed'} (${lastHealthResult.durationMs}ms)`
+    : serverTestResult.message;
+
   const generateReportText = () => {
     return [
       '========================================',
@@ -426,10 +445,15 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
       `Firestore Sync Status: ${syncStatus.toUpperCase()}`,
       '',
       '[API SERVER]',
-      `Server URL in Use: ${getApiBaseUrl() || (Capacitor.isNativePlatform() ? 'Not configured' : 'Same-origin relative (/api)')}`,
+      `Server URL: ${serverUrlDisplay} (${serverSourceLabel})`,
+      `Health Endpoint: ${serverUrlInfo.healthUrl}`,
+      `Last /api/health Call: ${lastHealthDisplay}${
+        lastHealthResult && !lastHealthResult.ok && lastHealthResult.detail
+          ? ` — ${lastHealthResult.detail}`
+          : ''
+      }${lastHealthResult ? ` (checked at ${lastHealthResult.checkedAt})` : ''}`,
       `AI Connection Status: ${aiOffline ? (lastApiError ? `Offline (${lastApiError.summary})` : 'Offline') : lastApiError ? `Degraded (${lastApiError.summary})` : 'Online'}`,
       `Last API Error: ${lastApiError ? `[${lastApiError.kind.toUpperCase()}] ${lastApiError.summary} — ${lastApiError.detail} (${lastApiError.url} at ${lastApiError.time})` : 'None'}`,
-      `Server Health Test: ${serverTestResult.message}${serverTestResult.detail ? ` — ${serverTestResult.detail}` : ''}`,
       '',
       '[GOOGLE CALENDAR SYNC]',
       `Calendar Permission: ${calendarPerm}`,
@@ -442,17 +466,37 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
   };
 
   const handleCopyReport = async () => {
+    const text = generateReportText();
     try {
-      await navigator.clipboard.writeText(generateReportText());
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
       setCopiedReport(true);
+      showToast('Diagnostics report copied!', 'success');
       setTimeout(() => setCopiedReport(false), 2000);
     } catch {
-      alert('Failed to copy report to clipboard.');
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        setCopiedReport(true);
+        showToast('Diagnostics report copied!', 'success');
+        setTimeout(() => setCopiedReport(false), 2000);
+      } catch {
+        showToast('Unable to copy diagnostics report to clipboard.', 'error');
+      }
     }
   };
 
   const platformName = Capacitor.isNativePlatform() ? 'Android' : 'Web';
-  const serverUrlDisplay = getApiBaseUrl() || (Capacitor.isNativePlatform() ? 'Not configured' : 'Same-origin relative (/api)');
 
   return (
     <div className="max-w-md mx-auto p-4 space-y-6 pb-24 text-[var(--md-sys-color-on-surface)]">
@@ -903,7 +947,20 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
 
         <div className="space-y-2 text-xs">
           <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-1">
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase">Server URL in Use</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase">
+                Server URL
+              </p>
+              <span
+                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                  serverUrlInfo.source === 'custom'
+                    ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                    : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {serverSourceLabel}
+              </span>
+            </div>
             <p className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 break-all">
               {serverUrlDisplay}
             </p>
@@ -947,48 +1004,76 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
           </div>
 
           <div className="p-3 rounded-2xl bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)]/20 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 dark:text-slate-400">Health Check Status (GET /api/health)</span>
-              {serverTestResult.status === 'ok' && (
-                <span className="text-emerald-500 font-bold flex items-center gap-1">
-                  <Check className="w-3 h-3" /> OK
-                </span>
-              )}
-              {serverTestResult.status === 'error' && (
-                <span className="text-rose-500 font-bold flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3" /> {serverTestResult.errorKind ? serverTestResult.errorKind.toUpperCase() : 'Error'}
-                </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">Last /api/health Result</span>
+              {lastHealthResult ? (
+                lastHealthResult.ok ? (
+                  <span className="text-emerald-500 font-bold flex items-center gap-1">
+                    <Check className="w-3 h-3" /> HTTP {lastHealthResult.status ?? 200}
+                  </span>
+                ) : (
+                  <span className="text-rose-500 font-bold flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" />{' '}
+                    {lastHealthResult.status
+                      ? `HTTP ${lastHealthResult.status}`
+                      : lastHealthResult.errorKind?.toUpperCase() || 'Error'}
+                  </span>
+                )
+              ) : (
+                serverTestResult.status === 'idle' && (
+                  <span className="text-slate-400 font-semibold">Checking...</span>
+                )
               )}
             </div>
             <p className="font-mono text-[11px] text-slate-700 dark:text-slate-300 pt-0.5 break-words">
-              {serverTestResult.message}
+              {lastHealthDisplay}
             </p>
-            {serverTestResult.status === 'error' && serverTestResult.detail && (
+            {lastHealthResult && !lastHealthResult.ok && lastHealthResult.detail && (
               <p className="text-[11px] text-rose-600 dark:text-rose-400 break-words">
-                {serverTestResult.detail}
+                {lastHealthResult.detail}
               </p>
             )}
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleTestServer}
-          disabled={serverTesting}
-          className="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-slate-200 text-white dark:text-slate-900 flex items-center justify-center gap-2 transition-all shadow-2xs active:scale-98 disabled:opacity-50 cursor-pointer"
-        >
-          {serverTesting ? (
-            <>
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>Testing GET /api/health (10s timeout)...</span>
-            </>
-          ) : (
-            <>
-              <Server className="w-3.5 h-3.5" />
-              <span>Test server</span>
-            </>
-          )}
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleTestServer}
+            disabled={serverTesting}
+            className="py-2.5 px-3 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-slate-200 text-white dark:text-slate-900 flex items-center justify-center gap-1.5 transition-all shadow-2xs active:scale-98 disabled:opacity-50 cursor-pointer"
+          >
+            {serverTesting ? (
+              <>
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Testing...</span>
+              </>
+            ) : (
+              <>
+                <Server className="w-3.5 h-3.5" />
+                <span>Test server</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyReport}
+            className="py-2.5 px-3 rounded-xl text-xs font-bold bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] hover:opacity-90 flex items-center justify-center gap-1.5 transition-all shadow-2xs active:scale-98 cursor-pointer"
+          >
+            {copiedReport ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy report</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* 7. File Export & Share Subsystem */}

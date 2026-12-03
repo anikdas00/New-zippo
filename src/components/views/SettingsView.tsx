@@ -20,7 +20,8 @@ import {
   Server,
   Fingerprint,
   ChevronDown,
-  WifiOff
+  WifiOff,
+  Volume2
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
@@ -59,7 +60,12 @@ import {
   setStartupSoundEnabled,
   isStartupAnimationEnabled,
   setStartupAnimationEnabled,
-  prefersReducedMotion
+  prefersReducedMotion,
+  getStartupSoundSource,
+  subscribeStartupSoundSource,
+  detectStartupSoundSource,
+  testZippoStartupSound,
+  type StartupSoundSource
 } from '../../utils/launchIntro';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -87,8 +93,33 @@ export function SettingsView() {
   const [startupAnimation, setStartupAnimation] = useState<boolean>(() =>
     isStartupAnimationEnabled()
   );
+  const [soundSource, setSoundSource] = useState<StartupSoundSource>(() =>
+    getStartupSoundSource()
+  );
+  const [testingStartupSound, setTestingStartupSound] = useState<boolean>(false);
   const reducedMotionActive = prefersReducedMotion();
   const [appVersionStr, setAppVersionStr] = useState<string>('1.0.0 (1)');
+
+  useEffect(() => {
+    const unsubscribe = subscribeStartupSoundSource(() => {
+      setSoundSource(getStartupSoundSource());
+    });
+    void detectStartupSoundSource().then((detected) => {
+      setSoundSource(detected);
+    });
+    return unsubscribe;
+  }, []);
+
+  const handleTestStartupSound = async () => {
+    if (testingStartupSound) return;
+    setTestingStartupSound(true);
+    try {
+      const source = await testZippoStartupSound();
+      setSoundSource(source);
+    } finally {
+      setTestingStartupSound(false);
+    }
+  };
 
   useEffect(() => {
     App.getInfo()
@@ -666,6 +697,28 @@ export function SettingsView() {
               }`}
             />
           </button>
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+          <button
+            type="button"
+            onClick={handleTestStartupSound}
+            disabled={testingStartupSound}
+            className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            <Volume2 className="w-3.5 h-3.5 text-amber-500" />
+            <span>{testingStartupSound ? 'Playing...' : 'Test startup sound'}</span>
+          </button>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Sound source:{' '}
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
+              {soundSource === 'file'
+                ? 'file'
+                : soundSource === 'fallback'
+                ? 'built-in fallback'
+                : 'checking...'}
+            </span>
+          </p>
         </div>
       </div>
 

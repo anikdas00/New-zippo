@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Share2, Download, Calendar, Flame, Sparkles, Check } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
@@ -324,7 +325,7 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
     });
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
       <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto">
         {/* Header */}
@@ -408,6 +409,7 @@ export function MonthlyReportCardModal({ isOpen, onClose }: MonthlyReportCardMod
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

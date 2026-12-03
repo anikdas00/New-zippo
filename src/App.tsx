@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { DataProvider, useData } from './context/DataContext';
@@ -81,14 +81,18 @@ function MainApp() {
     }
   }, [loading, user]);
 
-  // Auto-clear launch intro overlay/classes right after the 0.8s sharpen finishes
+  // Safety fallback timeout (1.5s) in case animationend is skipped (e.g., reduced motion or tab switch)
   useEffect(() => {
     if (!launchIntroActive) return;
     const timer = window.setTimeout(() => {
       setLaunchIntroActive(false);
-    }, 860);
+    }, 1500);
     return () => window.clearTimeout(timer);
   }, [launchIntroActive]);
+
+  const handleLaunchIntroEnd = useCallback(() => {
+    setLaunchIntroActive(false);
+  }, []);
 
   // Sync native Android status bar, splash screen, and theme
   useEffect(() => {
@@ -249,6 +253,7 @@ function MainApp() {
         activeView={activeView}
         onNavigate={handleNavigate}
         launchIntroActive={launchIntroActive}
+        onLaunchIntroEnd={handleLaunchIntroEnd}
       />
 
       {/* Main View Container with smooth transition */}
@@ -278,6 +283,7 @@ function MainApp() {
                 <HomeView
                   onNavigate={handleNavigate}
                   launchIntroActive={launchIntroActive}
+                  onLaunchIntroEnd={handleLaunchIntroEnd}
                 />
               )}
               {activeView === 'insights' && (
@@ -347,11 +353,11 @@ function MainApp() {
       {launchIntroActive && (
         <div
           aria-hidden="true"
-          className="zippo-launch-logo-overlay fixed inset-0 z-30 pointer-events-none flex items-center justify-center"
+          className="zippo-launch-logo-overlay fixed inset-0 z-30 pointer-events-none select-none flex items-center justify-center"
         >
-          <div className="relative flex flex-col items-center">
-            <div className="zippo-launch-halo absolute -inset-8 rounded-full bg-gradient-to-tr from-amber-500/55 via-orange-500/45 to-yellow-400/35" />
-            <div className="zippo-launch-logo-glow relative flex flex-col items-center gap-2">
+          <div className="relative flex flex-col items-center pointer-events-none">
+            <div className="zippo-launch-halo absolute -inset-8 rounded-full bg-gradient-to-tr from-amber-500/55 via-orange-500/45 to-yellow-400/35 pointer-events-none" />
+            <div className="zippo-launch-logo-glow relative flex flex-col items-center gap-2 pointer-events-none">
               <div className="w-16 h-16 rounded-[20px] bg-gradient-to-br from-amber-500 via-orange-500 to-red-600 text-white flex items-center justify-center shadow-xl border border-amber-300/40">
                 <Flame className="w-8 h-8 fill-current" />
               </div>
@@ -368,6 +374,7 @@ function MainApp() {
         activeView={activeView}
         onNavigate={handleNavigate}
         launchIntroActive={launchIntroActive}
+        onLaunchIntroEnd={handleLaunchIntroEnd}
       />
 
       {/* Pre-Permission Notification Rationale Screen */}

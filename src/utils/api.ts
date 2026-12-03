@@ -79,6 +79,42 @@ export function getApiBaseUrl(): string {
   return '';
 }
 
+export interface ServerUrlInfo {
+  url: string;
+  source: 'custom' | 'default';
+  healthUrl: string;
+}
+
+/**
+ * Returns the exact server URL currently in use and whether it is default or custom.
+ */
+export function getServerUrlInfo(): ServerUrlInfo {
+  const customUrl = getCustomServerUrl();
+  if (customUrl) {
+    return {
+      url: customUrl,
+      source: 'custom',
+      healthUrl: `${customUrl}/api/health`
+    };
+  }
+  if (Capacitor.isNativePlatform()) {
+    return {
+      url: API_BASE_URL,
+      source: 'default',
+      healthUrl: API_BASE_URL ? `${API_BASE_URL}/api/health` : '/api/health'
+    };
+  }
+  const webOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? normalizeBaseUrl(window.location.origin)
+      : '';
+  return {
+    url: webOrigin || 'Same-origin (/api)',
+    source: 'default',
+    healthUrl: webOrigin ? `${webOrigin}/api/health` : '/api/health'
+  };
+}
+
 /**
  * Checks whether an API server URL is configured for the current platform.
  */
@@ -121,6 +157,10 @@ let lastApiErrorState: ApiErrorRecord | null = !isApiConfigured()
 
 const statusListeners = new Set<(offline: boolean) => void>();
 const errorListeners = new Set<(error: ApiErrorRecord | null) => void>();
+const healthListeners = new Set<(result: (ApiHealthResult & { checkedAt: string }) | null) => void>();
+
+export type LastHealthResult = ApiHealthResult & { checkedAt: string };
+let lastHealthResultState: LastHealthResult | null = null;
 
 function notifyAiStatusListeners() {
   const effective = getEffectiveAiOfflineState();
@@ -129,6 +169,33 @@ function notifyAiStatusListeners() {
 
 function notifyErrorListeners() {
   errorListeners.forEach((listener) => listener(lastApiErrorState));
+}
+
+function setLastHealthResult(result: ApiHealthResult): void {
+  lastHealthResultState = {
+    ...result,
+    checkedAt: new Date().toISOString()
+  };
+  healthListeners.forEach((listener) => listener(lastHealthResultState));
+}
+
+export function getLastHealthResult(): LastHealthResult | null {
+  return lastHealthResultState;
+}
+
+export function useLastHealthResult(): LastHealthResult | null {
+  const [res, setRes] = useState<LastHealthResult | null>(() => lastHealthResultState);
+
+  useEffect(() => {
+    setRes(lastHealthResultState);
+    const listener = (next: LastHealthResult | null) => setRes(next);
+    healthListeners.add(listener);
+    return () => {
+      healthListeners.delete(listener);
+    };
+  }, []);
+
+  return res;
 }
 
 export function getLastApiError(): ApiErrorRecord | null {
@@ -504,7 +571,7 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
     };
     setLastApiError(record);
     markAiOffline();
-    return {
+    const result: ApiHealthResult = {
       ok: false,
       durationMs: 0,
       url: '/api/health',
@@ -512,6 +579,8 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
       error: record.summary,
       detail: record.detail
     };
+    setLastHealthResult(result);
+    return result;
   }
 
   const targetUrl = apiUrl('/api/health', cleanedOverride && cleanedOverride.length > 0 ? cleanedOverride : undefined);
@@ -532,13 +601,17 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
         clearLastApiError();
         markAiOnline();
       }
-      return {
+      const result: ApiHealthResult = {
         ok: true,
         durationMs,
         url: targetUrl,
         status: response.status,
         time: data.time
       };
+      if (isTestingActiveTarget) {
+        setLastHealthResult(result);
+      }
+      return result;
     }
 
     let serverError = '';
@@ -567,7 +640,7 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
       });
     }
 
-    return {
+    const result: ApiHealthResult = {
       ok: false,
       durationMs,
       url: targetUrl,
@@ -576,6 +649,10 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
       error: summary,
       detail
     };
+    if (isTestingActiveTarget) {
+      setLastHealthResult(result);
+    }
+    return result;
   } catch (err: any) {
     const durationMs = Math.round(performance.now() - start);
     const classified = classifyFetchFailure(
@@ -587,7 +664,7 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
       setLastApiError(classified);
       markAiOffline();
     }
-    return {
+    const result: ApiHealthResult = {
       ok: false,
       durationMs,
       url: targetUrl,
@@ -595,5 +672,9 @@ export async function testApiHealth(overrideBaseUrl?: string): Promise<ApiHealth
       error: classified.summary,
       detail: classified.detail
     };
+    if (isTestingActiveTarget) {
+      setLastHealthResult(result);
+    }
+    return result;
   }
 }

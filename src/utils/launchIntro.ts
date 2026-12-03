@@ -10,10 +10,38 @@ const STARTUP_VOLUME = 0.4; // ~40% volume
 const MAX_AUDIO_DURATION_SEC = 1.45; // Strictly under 1.5s
 const ZIPPO_AUDIO_URL = '/sounds/zippo.mp3';
 
+export type StartupSoundSource = 'checking' | 'file' | 'fallback';
+
 // Module-level latches: reset ONLY on a fresh JS bundle cold launch
 let launchSoundTriggered = false;
 let launchVisualTriggered = false;
 let sharedAudioCtx: AudioContext | null = null;
+let cachedZippoBuffer: AudioBuffer | null = null;
+let soundSourceState: StartupSoundSource = 'checking';
+const soundSourceListeners = new Set<() => void>();
+
+function setSoundSource(next: StartupSoundSource): void {
+  if (soundSourceState === next) return;
+  soundSourceState = next;
+  soundSourceListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
+export function getStartupSoundSource(): StartupSoundSource {
+  return soundSourceState;
+}
+
+export function subscribeStartupSoundSource(listener: () => void): () => void {
+  soundSourceListeners.add(listener);
+  return () => {
+    soundSourceListeners.delete(listener);
+  };
+}
 
 export function isStartupSoundEnabled(): boolean {
   try {
@@ -251,29 +279,66 @@ function playDecodedBuffer(ctx: AudioContext, buffer: AudioBuffer): void {
   }
 }
 
-async function loadZippoAudioBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+async function loadZippoAudioBuffer(
+  ctx: AudioContext,
+  forceRefresh = false
+): Promise<AudioBuffer | null> {
+  if (!forceRefresh && cachedZippoBuffer) {
+    setSoundSource('file');
+    return cachedZippoBuffer;
+  }
+
   try {
-    const res = await fetch(ZIPPO_AUDIO_URL, { cache: 'default' });
-    if (!res.ok) return null;
+    const res = await fetch(ZIPPO_AUDIO_URL, {
+      cache: forceRefresh ? 'no-store' : 'no-cache'
+    });
+    if (!res.ok) {
+      cachedZippoBuffer = null;
+      setSoundSource('fallback');
+      return null;
+    }
 
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     // Ignore SPA index.html fallback when file doesn't exist
     if (contentType.includes('text/html') || contentType.includes('application/json')) {
+      cachedZippoBuffer = null;
+      setSoundSource('fallback');
       return null;
     }
 
     const arrayBuffer = await res.arrayBuffer();
     if (!arrayBuffer || arrayBuffer.byteLength < 128) {
+      cachedZippoBuffer = null;
+      setSoundSource('fallback');
       return null;
     }
 
-    return await ctx.decodeAudioData(arrayBuffer);
+    const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    cachedZippoBuffer = decoded;
+    setSoundSource('file');
+    return decoded;
   } catch {
+    cachedZippoBuffer = null;
+    setSoundSource('fallback');
     return null;
   }
 }
 
-function schedulePlayOnFirstTap(getBuffer: () => AudioBuffer | null): void {
+/**
+ * Checks whether /sounds/zippo.mp3 is present and decodable ("file")
+ * or whether the built-in synthesized fallback will be used ("fallback").
+ */
+export async function detectStartupSoundSource(): Promise<'file' | 'fallback'> {
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) {
+    setSoundSource('fallback');
+    return 'fallback';
+  }
+  const buf = await loadZippoAudioBuffer(ctx, true);
+  return buf ? 'file' : 'fallback';
+}
+
+function schedulePlayOnFirstTap(getBufferPromise: () => Promise<AudioBuffer | null>): void {
   if (typeof window === 'undefined') return;
 
   let handled = false;
@@ -294,24 +359,22 @@ function schedulePlayOnFirstTap(getBuffer: () => AudioBuffer | null): void {
       const ctx = getOrCreateAudioContext();
       if (!ctx) return;
 
-      const playWithCtx = () => {
-        if (ctx.state !== 'running') return;
-        const buf = getBuffer();
-        if (buf) {
-          playDecodedBuffer(ctx, buf);
-        } else {
-          playSynthesizedZippoClick(ctx);
-        }
-      };
+      // Call resume() synchronously within the user gesture stack
+      const resumePromise =
+        ctx.state === 'running'
+          ? Promise.resolve()
+          : ctx.resume().catch(() => {});
 
-      if (ctx.state === 'running') {
-        playWithCtx();
-      } else {
-        ctx
-          .resume()
-          .then(playWithCtx)
-          .catch(() => {});
-      }
+      void Promise.all([resumePromise, getBufferPromise()])
+        .then(([, buf]) => {
+          if (ctx.state !== 'running') return;
+          if (buf) {
+            playDecodedBuffer(ctx, buf);
+          } else {
+            playSynthesizedZippoClick(ctx);
+          }
+        })
+        .catch(() => {});
     } catch {
       // Never surface audio errors
     }
@@ -337,16 +400,7 @@ export async function playZippoStartupSound(): Promise<void> {
     const ctx = getOrCreateAudioContext();
     if (!ctx) return;
 
-    let decodedBuffer: AudioBuffer | null = null;
-    let bufferLoaded = false;
-
-    // Register first-tap fallback BEFORE awaiting async fetch if context starts suspended,
-    // or wait briefly for resume + fetch without blocking UI.
-    const bufferPromise = loadZippoAudioBuffer(ctx).then((buf) => {
-      decodedBuffer = buf;
-      bufferLoaded = true;
-      return buf;
-    });
+    const bufferPromise = loadZippoAudioBuffer(ctx);
 
     if (ctx.state !== 'running') {
       try {
@@ -359,7 +413,7 @@ export async function playZippoStartupSound(): Promise<void> {
     }
 
     if (ctx.state === 'running') {
-      const buf = bufferLoaded ? decodedBuffer : await bufferPromise;
+      const buf = await bufferPromise;
       // Re-verify state in case WebView suspended during async fetch
       if ((ctx.state as AudioContextState) === 'running') {
         if (buf) {
@@ -372,8 +426,38 @@ export async function playZippoStartupSound(): Promise<void> {
     }
 
     // Autoplay blocked by WebView / browser: play once on the user's first tap
-    schedulePlayOnFirstTap(() => decodedBuffer);
+    schedulePlayOnFirstTap(() => bufferPromise);
   } catch {
     // Never delay app or show an error
+  }
+}
+
+/**
+ * Manually plays the startup sound on demand (e.g. from Settings "Test startup sound").
+ * Always checks /sounds/zippo.mp3 first and uses the synthesized click only as fallback.
+ */
+export async function testZippoStartupSound(): Promise<'file' | 'fallback'> {
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) {
+      setSoundSource('fallback');
+      return 'fallback';
+    }
+
+    if (ctx.state !== 'running') {
+      await ctx.resume().catch(() => {});
+    }
+
+    const buf = await loadZippoAudioBuffer(ctx, true);
+    if (buf) {
+      playDecodedBuffer(ctx, buf);
+      return 'file';
+    }
+
+    playSynthesizedZippoClick(ctx);
+    return 'fallback';
+  } catch {
+    setSoundSource('fallback');
+    return 'fallback';
   }
 }

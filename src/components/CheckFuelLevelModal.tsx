@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Camera, X, Loader2, Sparkles, AlertCircle, CheckCircle2, WifiOff } from 'lucide-react';
 import { FuelBottle } from '../types';
 import { compressImageToJpeg } from '../utils/imageCompressor';
@@ -84,7 +85,7 @@ export function CheckFuelLevelModal({ isOpen, onClose, bottle }: CheckFuelLevelM
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4 safe-pt safe-pb bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 safe-dialog-max-h overflow-y-auto">
         {/* Header */}
@@ -240,6 +241,7 @@ export function CheckFuelLevelModal({ isOpen, onClose, bottle }: CheckFuelLevelM
           Close
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

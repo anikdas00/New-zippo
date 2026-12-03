@@ -8,6 +8,7 @@ interface M3NavigationBarProps {
   activeView: ActiveView;
   onNavigate: (view: ActiveView) => void;
   launchIntroActive?: boolean;
+  onLaunchIntroEnd?: () => void;
 }
 
 interface NavItem {
@@ -24,7 +25,12 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'lighters', label: 'Lighters', icon: Shield }
 ];
 
-export function M3NavigationBar({ activeView, onNavigate, launchIntroActive = false }: M3NavigationBarProps) {
+export function M3NavigationBar({
+  activeView,
+  onNavigate,
+  launchIntroActive = false,
+  onLaunchIntroEnd
+}: M3NavigationBarProps) {
   // Hide bottom navigation in layout editing mode
   if (activeView === 'layout') {
     return null;
@@ -35,9 +41,17 @@ export function M3NavigationBar({ activeView, onNavigate, launchIntroActive = fa
     onNavigate(view);
   };
 
+  const handleAnimationEnd = (e: React.AnimationEvent<HTMLElement>) => {
+    if (e.target === e.currentTarget && e.animationName === 'zippoLaunchSharpenBar') {
+      e.currentTarget.classList.remove('zippo-launch-sharpen-bar');
+      onLaunchIntroEnd?.();
+    }
+  };
+
   return (
     <nav
       aria-label="Material 3 Navigation Bar"
+      onAnimationEnd={handleAnimationEnd}
       className={`fixed bottom-0 left-0 right-0 z-40 bg-[var(--md-sys-color-surface-container)] border-t border-[var(--md-sys-color-outline-variant)]/20 shadow-lg select-none safe-pb ${
         launchIntroActive ? 'zippo-launch-sharpen-bar' : ''
       }`}

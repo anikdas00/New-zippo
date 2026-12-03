@@ -9,9 +9,15 @@ interface HeaderProps {
   activeView: ActiveView;
   onNavigate: (view: ActiveView) => void;
   launchIntroActive?: boolean;
+  onLaunchIntroEnd?: () => void;
 }
 
-export function Header({ activeView, onNavigate, launchIntroActive = false }: HeaderProps) {
+export function Header({
+  activeView,
+  onNavigate,
+  launchIntroActive = false,
+  onLaunchIntroEnd
+}: HeaderProps) {
   const { user } = useAuth();
   const { syncStatus } = useData();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -21,8 +27,16 @@ export function Header({ activeView, onNavigate, launchIntroActive = false }: He
     return avatarButtonRef.current?.getBoundingClientRect() || null;
   };
 
+  const handleAnimationEnd = (e: React.AnimationEvent<HTMLElement>) => {
+    if (e.target === e.currentTarget && e.animationName === 'zippoLaunchSharpenBar') {
+      e.currentTarget.classList.remove('zippo-launch-sharpen-bar');
+      onLaunchIntroEnd?.();
+    }
+  };
+
   return (
     <header
+      onAnimationEnd={handleAnimationEnd}
       className={`sticky top-0 z-40 w-full safe-pt bg-[var(--md-sys-color-surface)]/95 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 transition-colors ${
         launchIntroActive ? 'zippo-launch-sharpen-bar' : ''
       }`}

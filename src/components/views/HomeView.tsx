@@ -42,7 +42,9 @@ import {
   Columns,
   Square,
   ChevronDown,
-  WifiOff
+  WifiOff,
+  Calendar,
+  RefreshCw
 } from 'lucide-react';
 import { useData, DEFAULT_LAYOUT_CONFIG } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -57,6 +59,11 @@ import { SmartAlertsBanner } from '../SmartAlertsBanner';
 import { CardMotion } from '../ui/CardMotion';
 import { triggerHaptic } from '../../utils/haptics';
 import { useAiOfflineStatus } from '../../utils/api';
+import {
+  getGoogleCalendarSessionState,
+  subscribeGoogleCalendarSession,
+  type GoogleCalendarSessionState
+} from '../../utils/googleCalendarApi';
 import { ActiveView, LayoutItemConfig } from '../../types';
 
 interface HomeViewProps {
@@ -277,11 +284,49 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
     resetLayoutSettings,
     lighters,
     activeLighter,
-    setActiveLighter
+    setActiveLighter,
+    connectCloudGoogleCalendar
   } = useData();
   const { showToast } = useToast();
   const aiOffline = useAiOfflineStatus();
   const isAiEnabled = profile?.aiEnabled !== false;
+
+  const [cloudSession, setCloudSession] = useState<GoogleCalendarSessionState>(() =>
+    getGoogleCalendarSessionState()
+  );
+  const [reconnectingCalendar, setReconnectingCalendar] = useState(false);
+
+  useEffect(() => {
+    setCloudSession(getGoogleCalendarSessionState());
+    return subscribeGoogleCalendarSession(() => {
+      setCloudSession(getGoogleCalendarSessionState());
+    });
+  }, []);
+
+  const showCalendarPausedBanner =
+    Boolean(profile?.gcalCloudConnected) &&
+    (!cloudSession.hasToken || cloudSession.tokenExpired);
+
+  const handleReconnectCalendarBanner = async () => {
+    if (reconnectingCalendar) return;
+    setReconnectingCalendar(true);
+    try {
+      const res = await connectCloudGoogleCalendar();
+      const parts: string[] = [];
+      if (res.weeklySynced) parts.push('weekly service');
+      if (res.refillsSynced > 0) parts.push(`${res.refillsSynced} refill(s)`);
+      showToast(
+        parts.length > 0
+          ? `Calendar reconnected & re-synced (${parts.join(', ')})!`
+          : 'Calendar reconnected & synced!',
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Could not reconnect Google Calendar.', 'error');
+    } finally {
+      setReconnectingCalendar(false);
+    }
+  };
 
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isLighterPickerOpen, setIsLighterPickerOpen] = useState(false);
@@ -704,6 +749,29 @@ export function HomeView({ onNavigate, isLayoutMode = false, onExitLayoutMode }:
   return (
     <div className="pb-16 animate-in fade-in duration-200 space-y-3.5">
       <SmartAlertsBanner />
+
+      {showCalendarPausedBanner && (
+        <button
+          type="button"
+          onClick={handleReconnectCalendarBanner}
+          disabled={reconnectingCalendar}
+          className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-800/70 text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-950/50 transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Calendar className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="truncate">
+              {reconnectingCalendar
+                ? 'Reconnecting and syncing calendar...'
+                : 'Calendar sync paused. Tap to reconnect'}
+            </span>
+          </div>
+          <RefreshCw
+            className={`w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 ${
+              reconnectingCalendar ? 'animate-spin' : ''
+            }`}
+          />
+        </button>
+      )}
 
       {isAiEnabled && aiOffline && (
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300">

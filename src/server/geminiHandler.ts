@@ -1,8 +1,239 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
-// Gemini Model Constants per Section 14
-export const FAST_MODEL = 'gemini-3.8-flash';
-export const SMART_MODEL = 'gemini-3.8-flash';
+// Gemini Model Constants per gemini-api skill
+export const FAST_MODEL = 'gemini-4-hydrogen';
+export const SMART_MODEL = 'gemini-4-hydrogen';
+
+// Custom error class (using erasable TypeScript syntax for Node 22 strip-types compatibility)
+export class GeminiApiError extends Error {
+  statusCode: number;
+  code: string;
+  retryAfterSeconds?: number;
+
+  constructor(
+    statusCode: number,
+    code: string,
+    message: string,
+    retryAfterSeconds?: number
+  ) {
+    super(message);
+    this.name = 'GeminiApiError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+// Upstream Gemini API 429 cooldown latch & short-lived server-side response caches
+let upstreamRateLimitUntilMs = 0;
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const alertReasonCache = new Map<string, CacheEntry<string>>();
+const highlightsCache = new Map<string, CacheEntry<SmartHighlightsResult>>();
+const checklistCache = new Map<string, CacheEntry<ServiceChecklistResult>>();
+
+const ALERT_CACHE_TTL_MS = 15 * 60_000;
+const HIGHLIGHTS_CACHE_TTL_MS = 10 * 60_000;
+const CHECKLIST_CACHE_TTL_MS = 60 * 60_000;
+
+const MODEL_FALLBACK_CHAIN = [
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+  'gemini-3.8-flash'
+] as const;
+
+function safeParseJson<T = Record<string, any>>(rawText?: string | null): T {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return {} as T;
+  const unfenced = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(unfenced) as T;
+  } catch {
+    const objStart = unfenced.indexOf('{');
+    const objEnd = unfenced.lastIndexOf('}');
+    if (objStart !== -1 && objEnd > objStart) {
+      return JSON.parse(unfenced.slice(objStart, objEnd + 1)) as T;
+    }
+    throw new SyntaxError('Gemini returned malformed JSON.');
+  }
+}
+
+function isModelOrConfigUnsupportedError(err: unknown): boolean {
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  const statusProp =
+    typeof err === 'object' && err !== null
+      ? (err as { status?: number; statusCode?: number }).status ||
+        (err as { statusCode?: number }).statusCode
+      : undefined;
+
+  if (statusProp === 404 || /NOT_FOUND|is not found|not supported for generateContent/i.test(rawMessage)) {
+    return true;
+  }
+  if (
+    statusProp === 400 &&
+    /thinking|thinkingLevel|thinkingConfig|unsupported|invalid argument|model/i.test(rawMessage)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  params: {
+    contents: any;
+    responseMimeType?: string;
+    preferLowThinking?: boolean;
+  }
+) {
+  let lastError: unknown;
+
+  for (let i = 0; i < MODEL_FALLBACK_CHAIN.length; i++) {
+    const model = MODEL_FALLBACK_CHAIN[i];
+    const config: Record<string, any> = {};
+    if (params.responseMimeType) {
+      config.responseMimeType = params.responseMimeType;
+    }
+    if (params.preferLowThinking && model === 'gemini-4-hydrogen') {
+      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+    } else if (params.preferLowThinking && model === 'gemini-3.1-flash-lite') {
+      config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+    }
+
+    try {
+      return await ai.models.generateContent({
+        model,
+        contents: params.contents,
+        ...(Object.keys(config).length > 0 ? { config } : {})
+      });
+    } catch (err) {
+      lastError = err;
+      if (isModelOrConfigUnsupportedError(err)) {
+        // Retry same model once without thinkingConfig if thinkingConfig caused 400
+        if (config.thinkingConfig) {
+          const retryConfig = { ...config };
+          delete retryConfig.thinkingConfig;
+          try {
+            return await ai.models.generateContent({
+              model,
+              contents: params.contents,
+              ...(Object.keys(retryConfig).length > 0 ? { config: retryConfig } : {})
+            });
+          } catch (retryErr) {
+            lastError = retryErr;
+            if (!isModelOrConfigUnsupportedError(retryErr)) {
+              throw retryErr;
+            }
+          }
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError;
+}
+
+function getCached<T>(map: Map<string, CacheEntry<T>>, key: string): T | null {
+  const entry = map.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    map.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T, ttlMs: number, maxSize = 200) {
+  if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+function parseUpstreamGeminiError(err: unknown, contextLabel: string): GeminiApiError {
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  const statusProp =
+    typeof err === 'object' && err !== null
+      ? (err as { status?: number; statusCode?: number }).status ||
+        (err as { statusCode?: number }).statusCode
+      : undefined;
+
+  const isRateLimit =
+    statusProp === 429 ||
+    /"code"\s*:\s*429\b/.test(rawMessage) ||
+    /RESOURCE_EXHAUSTED|rate limit|quota exceeded/i.test(rawMessage);
+
+  if (isRateLimit) {
+    let retryAfterSeconds = 30;
+    const retryMatch =
+      rawMessage.match(/retry in\s+(\d+(?:\.\d+)?)\s*s/i) ||
+      rawMessage.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+    if (retryMatch) {
+      retryAfterSeconds = Math.max(5, Math.min(120, Math.ceil(Number(retryMatch[1]))));
+    }
+    upstreamRateLimitUntilMs = Math.max(
+      upstreamRateLimitUntilMs,
+      Date.now() + retryAfterSeconds * 1000
+    );
+    return new GeminiApiError(
+      429,
+      'GEMINI_RATE_LIMITED',
+      `Gemini AI request quota reached. Please wait ${retryAfterSeconds} seconds before retrying, or upgrade your Gemini API plan in Google AI Studio.`,
+      retryAfterSeconds
+    );
+  }
+
+  const isAuthOrKeyError =
+    statusProp === 400 ||
+    statusProp === 403 ||
+    /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(rawMessage);
+
+  if (isAuthOrKeyError) {
+    const sanitized = rawMessage.replace(/AIza[0-9A-Za-z_-]+/g, '[REDACTED]').slice(0, 140);
+    console.warn(`[Gemini Auth/Request Error] ${contextLabel}: ${sanitized}`);
+    return new GeminiApiError(
+      502,
+      'GEMINI_KEY_INVALID',
+      'Gemini API key or request rejected. Please check GEMINI_API_KEY in Settings > Secrets.'
+    );
+  }
+
+  const sanitizedDetail = rawMessage
+    .replace(/AIza[0-9A-Za-z_-]+/g, '[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+  console.warn(`[Gemini Upstream Error] ${contextLabel} (status=${statusProp ?? 'unknown'}): ${sanitizedDetail}`);
+
+  return new GeminiApiError(
+    502,
+    'GEMINI_UPSTREAM_ERROR',
+    `${contextLabel} failed (${statusProp ? `HTTP ${statusProp}` : 'upstream error'}: ${sanitizedDetail || 'temporarily unavailable'}).`
+  );
+}
+
+function assertUpstreamNotCoolingDown(): void {
+  const remainingMs = upstreamRateLimitUntilMs - Date.now();
+  if (remainingMs > 0) {
+    const retryAfterSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
+    throw new GeminiApiError(
+      429,
+      'GEMINI_RATE_LIMITED',
+      `Gemini AI is cooling down after a rate limit. Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'} and try again.`,
+      retryAfterSeconds
+    );
+  }
+}
 
 // Rate Limiting:
 // - Generation endpoints: max 12 requests per 60s burst AND 50 requests per UTC calendar day per user
@@ -165,11 +396,16 @@ export function getAiUsageStatus(userId: string): {
   };
 }
 
-function getGenAiClient(): GoogleGenAI | null {
+function getGenAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
+    throw new GeminiApiError(
+      503,
+      'AI_NOT_CONFIGURED',
+      'Gemini API key is not configured on the server.'
+    );
   }
+  assertUpstreamNotCoolingDown();
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -208,7 +444,7 @@ export async function parseQuickLog(
   const ai = getGenAiClient();
 
   // If audio is provided, transcribe first
-  if (req.audioBase64 && ai) {
+  if (req.audioBase64) {
     try {
       const mime = req.mimeType || 'audio/webm';
       const audioPart = {
@@ -222,50 +458,19 @@ export async function parseQuickLog(
 The speaker may speak English, Bengali, or romanized Bengali (e.g., 'refilled 8 ml an hour ago', 'ami 9ml refill korlam', 'gotokal dupure 9ml refill korsi').
 Transcribe exactly what was spoken. Return only the plain transcription text, nothing else.`;
 
-      const response = await ai.models.generateContent({
-        model: FAST_MODEL,
-        contents: { parts: [audioPart, { text: transcribePrompt }] }
+      const response = await generateWithFallback(ai, {
+        contents: { parts: [audioPart, { text: transcribePrompt }] },
+        preferLowThinking: true
       });
 
       rawText = (response.text || '').trim();
     } catch (err) {
-      console.warn('Audio transcription failed, using fallback:', err);
+      throw parseUpstreamGeminiError(err, 'Voice quick log');
     }
   }
 
-  // Fallback regex parser if AI is unavailable or fails
-  const fallbackParse = (input: string): QuickLogParseResult => {
-    let ml = defaultMl;
-    const mlMatch = input.match(/(\d+(?:\.\d+)?)\s*(?:ml|m\.l\.|milliliter|mili)/i);
-    if (mlMatch) {
-      ml = parseFloat(mlMatch[1]);
-    } else {
-      const numMatch = input.match(/\b(\d+(?:\.\d+)?)\b/);
-      if (numMatch) ml = parseFloat(numMatch[1]);
-    }
-
-    let timestamp = now.toISOString();
-    const lower = input.toLowerCase();
-    if (lower.includes('yesterday') || lower.includes('gotokal')) {
-      timestamp = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
-    } else if (lower.includes('hour ago') || lower.includes('ghonta age')) {
-      timestamp = new Date(now.getTime() - 3600 * 1000).toISOString();
-    } else if (lower.includes('2 hours ago') || lower.includes('dui ghonta age')) {
-      timestamp = new Date(now.getTime() - 2 * 3600 * 1000).toISOString();
-    }
-
-    return {
-      ml: Math.max(1, Math.min(130, Number(ml.toFixed(1)))),
-      timestamp,
-      notes: input ? `Voice/Quick: ${input.slice(0, 80)}` : '',
-      confidence: mlMatch ? 0.8 : 0.5,
-      transcript: rawText,
-      source: 'fallback'
-    };
-  };
-
-  if (!ai || !rawText) {
-    return fallbackParse(rawText);
+  if (!rawText) {
+    throw new GeminiApiError(400, 'EMPTY_TRANSCRIPT', 'Could not extract any speech or text to parse.');
   }
 
   try {
@@ -287,15 +492,13 @@ Return strictly a JSON object with this exact schema:
   "confidence": number between 0.0 and 1.0
 }`;
 
-    const response = await ai.models.generateContent({
-      model: FAST_MODEL,
+    const response = await generateWithFallback(ai, {
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json',
+      preferLowThinking: true
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = safeParseJson(response.text);
     const ml = typeof parsed.ml === 'number' && !isNaN(parsed.ml) ? parsed.ml : defaultMl;
     let timestamp = parsed.timestamp;
     if (!timestamp || isNaN(new Date(timestamp).getTime())) {
@@ -311,8 +514,7 @@ Return strictly a JSON object with this exact schema:
       source: 'ai'
     };
   } catch (err) {
-    console.warn('AI Quick Log parse error, using fallback:', err);
-    return fallbackParse(rawText);
+    throw parseUpstreamGeminiError(err, 'Quick log parser');
   }
 }
 
@@ -340,46 +542,26 @@ export interface SmartHighlightsResult {
 export async function generateSmartFuelHighlights(
   data: SmartHighlightsData
 ): Promise<SmartHighlightsResult> {
-  const ai = getGenAiClient();
-
   let suggestedDefaultMl: number | undefined;
   if (data.recentAvgMl > 0 && Math.abs(data.recentAvgMl - data.currentDefaultMl) >= 1) {
     suggestedDefaultMl = Math.round(data.recentAvgMl);
   }
 
-  // Fallback heuristic highlights (max 12 words each)
-  const fallbackHighlights: string[] = [];
-  if (data.lastWeekRefillsCount > 0) {
-    const diff = data.thisWeekRefillsCount - data.lastWeekRefillsCount;
-    const pct = Math.round(Math.abs(diff / data.lastWeekRefillsCount) * 100);
-    if (diff > 0) {
-      fallbackHighlights.push(`Refills are ${pct}% more frequent than last week.`);
-    } else if (diff < 0) {
-      fallbackHighlights.push(`Refills decreased by ${pct}% compared to last week.`);
-    } else {
-      fallbackHighlights.push(`Refill pace is identical to last week.`);
-    }
-  } else if (data.thisWeekRefillsCount > 0) {
-    fallbackHighlights.push(`Logged ${data.thisWeekRefillsCount} refill${data.thisWeekRefillsCount === 1 ? '' : 's'} so far this week.`);
+  const cacheKey = JSON.stringify({
+    totalRefills: data.totalRefills,
+    thisWeek: data.thisWeekRefillsCount,
+    lastWeek: data.lastWeekRefillsCount,
+    avgMl: data.avgMlPerRefill,
+    avgDays: data.avgDaysBetween,
+    remaining: Math.round(data.remainingFuelMl),
+    period: data.period
+  });
+  const cached = getCached(highlightsCache, cacheKey);
+  if (cached) {
+    return { ...cached, suggestedDefaultMl };
   }
 
-  if (data.avgDaysBetween > 0) {
-    fallbackHighlights.push(`A standard refill sustains your lighter for ~${data.avgDaysBetween} days.`);
-  } else {
-    fallbackHighlights.push(`Log more refills to calibrate your lighter fuel burn curve.`);
-  }
-
-  if (data.remainingFuelMl > 0 && data.avgMlPerRefill > 0) {
-    const fillsLeft = Math.floor(data.remainingFuelMl / data.avgMlPerRefill);
-    fallbackHighlights.push(`Current canister has fuel for about ${fillsLeft} more fills.`);
-  }
-
-  if (!ai) {
-    return {
-      highlights: fallbackHighlights.slice(0, 3),
-      suggestedDefaultMl
-    };
-  }
+  const ai = getGenAiClient();
 
   try {
     const prompt = `You are a precision Zippo fuel tracking AI assistant.
@@ -400,9 +582,9 @@ Metrics:
 - Canister Fuel Remaining: ${data.remainingFuelMl} ML
 - Filter Period: ${data.period}`;
 
-    const response = await ai.models.generateContent({
-      model: FAST_MODEL,
-      contents: prompt
+    const response = await generateWithFallback(ai, {
+      contents: prompt,
+      preferLowThinking: true
     });
 
     const lines = (response.text || '')
@@ -411,16 +593,19 @@ Metrics:
       .filter((l) => l.length > 5 && l.split(' ').length <= 14)
       .slice(0, 3);
 
-    return {
-      highlights: lines.length >= 2 ? lines : fallbackHighlights.slice(0, 3),
+    if (lines.length === 0) {
+      throw new GeminiApiError(502, 'EMPTY_RESPONSE', 'Gemini returned empty fuel highlights.');
+    }
+
+    const result: SmartHighlightsResult = {
+      highlights: lines,
       suggestedDefaultMl
     };
+    setCached(highlightsCache, cacheKey, result, HIGHLIGHTS_CACHE_TTL_MS, 100);
+    return result;
   } catch (err) {
-    console.warn('Gemini highlights error, using fallback:', err);
-    return {
-      highlights: fallbackHighlights.slice(0, 3),
-      suggestedDefaultMl
-    };
+    if (err instanceof GeminiApiError) throw err;
+    throw parseUpstreamGeminiError(err, 'Smart fuel highlights');
   }
 }
 
@@ -467,17 +652,6 @@ export async function scanPhotoFeature(req: ScanRequest): Promise<ScanResponse> 
   };
 
   if (req.mode === 'bottle_label') {
-    if (!ai) {
-      return {
-        mode: 'bottle_label',
-        brand: 'Zippo',
-        sizeMl: 130,
-        price: 450,
-        confidence: 0.5,
-        notes: 'Offline fallback defaults applied'
-      };
-    }
-
     try {
       const prompt = `Examine this photo of a lighter fluid bottle label, packaging, or store purchase receipt.
 Extract:
@@ -493,15 +667,13 @@ OUTPUT FORMAT (strictly JSON):
   "confidence": number between 0 and 1
 }`;
 
-      const res = await ai.models.generateContent({
-        model: FAST_MODEL,
+      const res = await generateWithFallback(ai, {
         contents: { parts: [imagePart, { text: prompt }] },
-        config: {
-          responseMimeType: 'application/json'
-        }
+        responseMimeType: 'application/json',
+        preferLowThinking: true
       });
 
-      const parsed = JSON.parse(res.text || '{}');
+      const parsed = safeParseJson(res.text);
       return {
         mode: 'bottle_label',
         brand: parsed.brand || 'Zippo',
@@ -510,32 +682,13 @@ OUTPUT FORMAT (strictly JSON):
         confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.85
       };
     } catch (err) {
-      console.warn('Scan label error, using fallback:', err);
-      return {
-        mode: 'bottle_label',
-        brand: 'Zippo',
-        sizeMl: 130,
-        confidence: 0.5,
-        notes: 'Could not detect label clearly. Please verify values manually.'
-      };
+      throw parseUpstreamGeminiError(err, 'Label scanner');
     }
   }
 
   // Mode: 'fuel_level'
   const appLevel = typeof req.currentAppLevelMl === 'number' ? req.currentAppLevelMl : 90;
   const bottleSize = typeof req.bottleSizeMl === 'number' ? req.bottleSizeMl : 130;
-
-  if (!ai) {
-    return {
-      mode: 'fuel_level',
-      estimatedLevelMl: appLevel,
-      estimatedPct: Math.round((appLevel / bottleSize) * 100),
-      comparison: `Looks consistent with app estimate (~${appLevel.toFixed(1)} ML).`,
-      differenceMl: 0,
-      isConsistent: true,
-      notes: 'Rough visual estimate (Offline mode).'
-    };
-  }
 
   try {
     const prompt = `Look at this photo of a lighter fluid bottle.
@@ -554,15 +707,13 @@ OUTPUT FORMAT (strictly JSON):
   "oneLineSummary": "e.g. Looks consistent with ~75 ML remaining OR Differs by about 20 ML."
 }`;
 
-    const res = await ai.models.generateContent({
-      model: FAST_MODEL,
+    const res = await generateWithFallback(ai, {
       contents: { parts: [imagePart, { text: prompt }] },
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json',
+      preferLowThinking: true
     });
 
-    const parsed = JSON.parse(res.text || '{}');
+    const parsed = safeParseJson(res.text);
     const estLevel = typeof parsed.estimatedLevelMl === 'number' ? parsed.estimatedLevelMl : appLevel;
     const estPct = typeof parsed.estimatedPct === 'number' ? parsed.estimatedPct : Math.round((estLevel / bottleSize) * 100);
     const diff = Math.abs(estLevel - appLevel);
@@ -585,16 +736,7 @@ OUTPUT FORMAT (strictly JSON):
       notes: 'Rough visual estimate. Does not alter your logged fuel data.'
     };
   } catch (err) {
-    console.warn('Fuel level check error:', err);
-    return {
-      mode: 'fuel_level',
-      estimatedLevelMl: appLevel,
-      estimatedPct: Math.round((appLevel / bottleSize) * 100),
-      comparison: `Looks consistent with ~${Math.round(appLevel)} ML remaining`,
-      differenceMl: 0,
-      isConsistent: true,
-      notes: 'Rough visual estimate. Does not alter your logged fuel data.'
-    };
+    throw parseUpstreamGeminiError(err, 'Fuel level check');
   }
 }
 
@@ -609,17 +751,11 @@ export interface SmartAlertReasonRequest {
 export async function generateSmartAlertReason(
   req: SmartAlertReasonRequest
 ): Promise<string> {
+  const cacheKey = `${req.alertType}::${req.details || ''}`;
+  const cached = getCached(alertReasonCache, cacheKey);
+  if (cached) return cached;
+
   const ai = getGenAiClient();
-
-  const fallbacks: Record<string, string> = {
-    running_low: 'Possible reason: Canister nearing depletion from recent refills.',
-    time_to_refill: 'Possible reason: Natural fluid evaporation or lighter left slightly open.',
-    unusual_refill: 'Possible reason: Heavy outdoor usage, pocket evaporation, or accidental overfill.'
-  };
-
-  if (!ai) {
-    return fallbacks[req.alertType] || 'Possible reason: Standard lighter fluid evaporation.';
-  }
 
   try {
     const prompt = `A Zippo lighter app detected an alert: "${req.alertType}" (${req.details}).
@@ -630,20 +766,21 @@ CRITICAL RULES:
 - Mention realistic factors (e.g. natural evaporation, wick charring, heavy weekend use, lighter lid left open).
 - Never assert facts; always frame as possible.`;
 
-    const res = await ai.models.generateContent({
-      model: FAST_MODEL,
-      contents: prompt
+    const res = await generateWithFallback(ai, {
+      contents: prompt,
+      preferLowThinking: true
     });
 
     const text = (res.text || '').trim().replace(/^[-*•\s]+/, '');
     if (text.length > 5 && text.startsWith('Possible reason:')) {
+      setCached(alertReasonCache, cacheKey, text, ALERT_CACHE_TTL_MS, 200);
       return text;
     }
-  } catch (e) {
-    console.warn('Smart alert reason error:', e);
+    throw new GeminiApiError(502, 'INVALID_RESPONSE', 'Gemini returned an unexpected alert format.');
+  } catch (err) {
+    if (err instanceof GeminiApiError) throw err;
+    throw parseUpstreamGeminiError(err, 'Smart alert reason');
   }
-
-  return fallbacks[req.alertType] || 'Possible reason: Standard lighter fluid evaporation.';
 }
 
 // ==========================================
@@ -707,14 +844,6 @@ export async function generateDailyTip(
 ): Promise<DailyTipResult> {
   const ai = getGenAiClient();
 
-  // Find a built-in fallback tip that hasn't been shown recently
-  const unshown = BUILT_IN_TIPS.filter((t) => !recentTipIds.includes(t.id));
-  const fallback = unshown.length > 0 ? unshown[0] : BUILT_IN_TIPS[Math.floor(Math.random() * BUILT_IN_TIPS.length)];
-
-  if (!ai) {
-    return fallback;
-  }
-
   try {
     const prompt = `Generate a fresh, professional one-line Zippo lighter fuel or maintenance tip.
 Do NOT duplicate these topics: ${recentTipIds.join(', ')}.
@@ -729,15 +858,13 @@ OUTPUT FORMAT (strictly JSON):
   "safetyReminder": "Short safety note (under 10 words)"
 }`;
 
-    const res = await ai.models.generateContent({
-      model: FAST_MODEL,
+    const res = await generateWithFallback(ai, {
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json',
+      preferLowThinking: true
     });
 
-    const parsed = JSON.parse(res.text || '{}');
+    const parsed = safeParseJson(res.text);
     if (parsed.title && parsed.content) {
       return {
         id: `ai-tip-${Date.now()}`,
@@ -747,11 +874,11 @@ OUTPUT FORMAT (strictly JSON):
         safetyReminder: parsed.safetyReminder || 'Flammable fluid — refill away from flames.'
       };
     }
+    throw new GeminiApiError(502, 'INVALID_RESPONSE', 'Gemini returned an incomplete tip.');
   } catch (err) {
-    console.warn('AI Daily Tip generation error:', err);
+    if (err instanceof GeminiApiError) throw err;
+    throw parseUpstreamGeminiError(err, 'Daily tip');
   }
-
-  return fallback;
 }
 
 // ==========================================
@@ -772,24 +899,15 @@ export interface ServiceChecklistResult {
 export async function generateWeeklyServiceChecklist(
   req: ServiceChecklistRequest
 ): Promise<ServiceChecklistResult> {
+  const isHighUsage = (req.refillCountThisWeek ?? 0) >= 3;
+  const cacheKey = `${req.weekNumber}::${req.focus}::${isHighUsage ? 'high' : 'std'}`;
+  const cached = getCached(checklistCache, cacheKey);
+  if (cached) return cached;
+
   const ai = getGenAiClient();
   const defaultSafety = 'Ensure lighter is fully dry and away from open flames before striking.';
 
-  if (!ai) {
-    return {
-      steps: [
-        'Wipe the case exterior with a soft cloth',
-        'Clean chimney holes and brush carbon soot',
-        'Check wick height and trim charred black tip',
-        'Inspect flint length and check spare under pad'
-      ],
-      safetyNote: defaultSafety
-    };
-  }
-
   try {
-    const isHighUsage = (req.refillCountThisWeek ?? 0) >= 3;
-
     const prompt = `You are a Zippo lighter maintenance expert.
 Generate a tailored 4 to 5 step weekly maintenance checklist for Week ${req.weekNumber}.
 The weekly focus is: "${req.focus}".
@@ -806,34 +924,26 @@ OUTPUT FORMAT (strictly JSON):
   "safetyNote": "Short safety note (under 15 words)"
 }`;
 
-    const res = await ai.models.generateContent({
-      model: FAST_MODEL,
+    const res = await generateWithFallback(ai, {
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json',
+      preferLowThinking: true
     });
 
-    const parsed = JSON.parse(res.text || '{}');
+    const parsed = safeParseJson(res.text);
     if (Array.isArray(parsed.steps) && parsed.steps.length >= 3) {
-      return {
+      const result: ServiceChecklistResult = {
         steps: parsed.steps.slice(0, 5),
         safetyNote: parsed.safetyNote || defaultSafety
       };
+      setCached(checklistCache, cacheKey, result, CHECKLIST_CACHE_TTL_MS, 100);
+      return result;
     }
+    throw new GeminiApiError(502, 'INVALID_RESPONSE', 'Gemini returned an incomplete service checklist.');
   } catch (err) {
-    console.warn('Gemini service checklist error:', err);
+    if (err instanceof GeminiApiError) throw err;
+    throw parseUpstreamGeminiError(err, 'Service checklist');
   }
-
-  return {
-    steps: [
-      'Wipe the case exterior with a soft cloth',
-      'Clean chimney holes and brush carbon soot',
-      'Check wick height and trim charred black tip',
-      'Inspect flint length and check spare under pad'
-    ],
-    safetyNote: defaultSafety
-  };
 }
 
 export async function generateRefillInsights(data: any): Promise<string> {

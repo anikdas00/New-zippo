@@ -242,6 +242,26 @@ service cloud.firestore {
         data.passwordHash is string && data.passwordHash.size() >= 16 && data.passwordHash.size() <= 256 &&
         data.passwordSalt is string && data.passwordSalt.size() >= 8 && data.passwordSalt.size() <= 128 &&
         isValidIsoTimestamp(data.updatedAt)
+      ) || (
+        settingId == 'calendar' &&
+        data.keys().hasAll(['updatedAt']) &&
+        data.keys().hasOnly([
+          'deviceConnected', 'deviceCalendarId', 'deviceCalendarName',
+          'eventMappings', 'cloudCalendarId', 'cloudCalendarName',
+          'cloudWeeklyEventId', 'updatedAt'
+        ]) &&
+        (!('deviceConnected' in data) || data.deviceConnected is bool) &&
+        (!('deviceCalendarId' in data) || (data.deviceCalendarId is string && data.deviceCalendarId.size() <= 256)) &&
+        (!('deviceCalendarName' in data) || (data.deviceCalendarName is string && data.deviceCalendarName.size() <= 256)) &&
+        (!('eventMappings' in data) || (
+          data.eventMappings is list &&
+          data.eventMappings.size() <= 300 &&
+          (data.eventMappings.size() == 0 || data.eventMappings[0] is map)
+        )) &&
+        (!('cloudCalendarId' in data) || (data.cloudCalendarId is string && data.cloudCalendarId.size() <= 256)) &&
+        (!('cloudCalendarName' in data) || (data.cloudCalendarName is string && data.cloudCalendarName.size() <= 256)) &&
+        (!('cloudWeeklyEventId' in data) || (data.cloudWeeklyEventId is string && data.cloudWeeklyEventId.size() <= 256)) &&
+        isValidIsoTimestamp(data.updatedAt)
       );
     }
 
@@ -406,25 +426,30 @@ service cloud.firestore {
         allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(lighterId);
       }
 
-      // Settings Subcollection (layout, parts, security)
+      // Settings Subcollection (layout, parts, security, calendar)
       match /settings/{settingId} {
-        allow get: if isOwner(userId) && isValidId(userId) && settingId in ['layout', 'parts', 'security'];
+        allow get: if isOwner(userId) && isValidId(userId) && settingId in ['layout', 'parts', 'security', 'calendar'];
         allow list: if false;
         allow create: if isVerifiedOwner(userId) &&
           isValidId(userId) &&
-          settingId in ['layout', 'parts', 'security'] &&
+          settingId in ['layout', 'parts', 'security', 'calendar'] &&
           isValidUserSetting(incoming(), settingId);
         allow update: if isVerifiedOwner(userId) &&
           isValidId(userId) &&
-          settingId in ['layout', 'parts', 'security'] &&
+          settingId in ['layout', 'parts', 'security', 'calendar'] &&
           isValidUserSetting(incoming(), settingId) && (
             (settingId == 'layout' && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedAt'])) ||
             (settingId == 'parts' && incoming().diff(existing()).affectedKeys().hasOnly(['parts', 'updatedAt'])) ||
-            (settingId == 'security' && incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'passwordSalt', 'updatedAt']))
+            (settingId == 'security' && incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'passwordSalt', 'updatedAt'])) ||
+            (settingId == 'calendar' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'deviceConnected', 'deviceCalendarId', 'deviceCalendarName',
+              'eventMappings', 'cloudCalendarId', 'cloudCalendarName',
+              'cloudWeeklyEventId', 'updatedAt'
+            ]))
           );
         allow delete: if isVerifiedOwner(userId) &&
           isValidId(userId) &&
-          settingId in ['layout', 'parts', 'security'];
+          settingId in ['layout', 'parts', 'security', 'calendar'];
       }
     }
   }

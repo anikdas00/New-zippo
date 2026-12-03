@@ -455,6 +455,40 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
           period
         };
 
+        const cacheKey = `zippo_insights_ai_${JSON.stringify({
+          totalRefills: payload.totalRefills,
+          remaining: Math.round(payload.remainingFuelMl),
+          recentAvgMl: payload.recentAvgMl,
+          period: payload.period
+        })}`;
+
+        try {
+          const rawCached = sessionStorage.getItem(cacheKey);
+          if (rawCached) {
+            const parsed = JSON.parse(rawCached) as { highlights: string[]; suggestedDefaultMl?: number; ts: number };
+            if (Array.isArray(parsed.highlights) && Date.now() - (parsed.ts || 0) < 10 * 60_000) {
+              if (!isCancelled) {
+                setAiHighlights(parsed.highlights.slice(0, 3));
+                if (parsed.suggestedDefaultMl && Math.abs(parsed.suggestedDefaultMl - defaultAmount) >= 1) {
+                  setSuggestedRefillAmount(parsed.suggestedDefaultMl);
+                }
+                setLoadingAi(false);
+              }
+              return;
+            }
+          }
+          const cooldownUntil = Number(sessionStorage.getItem('zippo_insights_ai_cooldown') || 0);
+          if (Date.now() < cooldownUntil) {
+            if (!isCancelled) {
+              setAiHighlights([]);
+              setLoadingAi(false);
+            }
+            return;
+          }
+        } catch {
+          // Ignore storage read errors
+        }
+
         const res = await fetchWithAuth('/api/ai/highlights', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -462,7 +496,13 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
         });
 
         if (!res.ok) {
-          // Gracefully handle server response error
+          if (res.status === 429) {
+            const errBody = await res.json().catch(() => ({}));
+            const retrySec = Number(errBody?.retryAfterSeconds) || 45;
+            try {
+              sessionStorage.setItem('zippo_insights_ai_cooldown', String(Date.now() + retrySec * 1000));
+            } catch {}
+          }
           if (!isCancelled) {
             setAiHighlights([]);
           }
@@ -471,21 +511,32 @@ export function SmartInsightsView({ onBack, onNavigateSettings }: SmartInsightsV
 
         const data = await res.json();
         if (!isCancelled) {
+          let nextHighlights: string[] = [];
           if (Array.isArray(data.highlights) && data.highlights.length > 0) {
-            setAiHighlights(data.highlights.slice(0, 3));
+            nextHighlights = data.highlights.slice(0, 3);
           } else if (data.insight) {
-            const lines = String(data.insight)
+            nextHighlights = String(data.insight)
               .split('\n')
               .map((l) => l.trim())
               .filter(Boolean)
               .slice(0, 3);
-            setAiHighlights(lines);
-          } else {
-            setAiHighlights([]);
           }
+          setAiHighlights(nextHighlights);
           if (data.suggestedDefaultMl && Math.abs(data.suggestedDefaultMl - defaultAmount) >= 1) {
             setSuggestedRefillAmount(data.suggestedDefaultMl);
           }
+          try {
+            if (nextHighlights.length > 0) {
+              sessionStorage.setItem(
+                cacheKey,
+                JSON.stringify({
+                  highlights: nextHighlights,
+                  suggestedDefaultMl: data.suggestedDefaultMl,
+                  ts: Date.now()
+                })
+              );
+            }
+          } catch {}
         }
       } catch (err) {
         // Quietly catch network or server errors so insights page never breaks

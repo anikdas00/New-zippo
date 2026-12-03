@@ -14,9 +14,44 @@ interface AlertItem {
   severity: 'warning' | 'info';
 }
 
+const ALERT_REASONS_CACHE_KEY = 'zippo_alert_reasons_cache_v1';
+const ALERT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const inFlightAlertKeys = new Set<string>();
+let alertCooldownUntilMs = 0;
+
+function readCachedAlertReasons(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(ALERT_REASONS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, { reason: string; ts: number }>;
+    const now = Date.now();
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v.reason === 'string' && now - (v.ts || 0) < ALERT_CACHE_TTL_MS) {
+        out[k] = v.reason;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedAlertReason(cacheKey: string, alertId: string, reason: string) {
+  try {
+    const raw = localStorage.getItem(ALERT_REASONS_CACHE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, { reason: string; ts: number }>) : {};
+    parsed[cacheKey] = { reason, ts: Date.now() };
+    parsed[alertId] = { reason, ts: Date.now() };
+    localStorage.setItem(ALERT_REASONS_CACHE_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 export function SmartAlertsBanner() {
   const { profile, activeBottle, refills } = useData();
-  const [reasonsMap, setReasonsMap] = useState<Record<string, string>>({});
+  const [reasonsMap, setReasonsMap] = useState<Record<string, string>>(() => readCachedAlertReasons());
   const [dismissedAlerts, setDismissedAlerts] = useState<Set<string>>(() => {
     try {
       const stored = localStorage.getItem('zippo_dismissed_alerts');
@@ -139,34 +174,64 @@ export function SmartAlertsBanner() {
     return list;
   }, [activeBottle, refills]);
 
-  // Fetch Gemini one-line possible reasons for active alerts
+  // Fetch Gemini one-line possible reasons sequentially with caching & 429 cooldown
   useEffect(() => {
     if (!isAiEnabled || aiOffline || !alerts.length || !isApiConfigured()) return;
+    if (Date.now() < alertCooldownUntilMs) return;
 
-    alerts.forEach(async (alert) => {
-      if (reasonsMap[alert.id]) return;
+    let cancelled = false;
+    const cached = readCachedAlertReasons();
 
-      try {
-        const res = await fetchWithAuth('/api/ai/alerts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            alertType: alert.type,
-            details: alert.message
-          })
-        });
+    const fetchMissingReasons = async () => {
+      for (const alert of alerts) {
+        if (cancelled || Date.now() < alertCooldownUntilMs) break;
+        if (dismissedAlerts.has(alert.id)) continue;
 
-        if (res.ok) {
-          const data = await res.json();
-          if (data.reason) {
-            setReasonsMap((prev) => ({ ...prev, [alert.id]: data.reason }));
-          }
+        const cacheKey = `${alert.id}::${alert.message}`;
+        if (reasonsMap[alert.id] || cached[cacheKey] || inFlightAlertKeys.has(cacheKey)) {
+          continue;
         }
-      } catch (e) {
-        // Fallback: hide optional AI reason while preserving math-computed alert
+
+        inFlightAlertKeys.add(cacheKey);
+        try {
+          const res = await fetchWithAuth('/api/ai/alerts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              alertType: alert.type,
+              details: alert.message
+            })
+          });
+
+          if (res.status === 429) {
+            const errBody = await res.json().catch(() => ({}));
+            const retrySec = Number(errBody?.retryAfterSeconds) || 45;
+            alertCooldownUntilMs = Date.now() + retrySec * 1000;
+            break;
+          }
+
+          if (res.ok) {
+            const data = await res.json();
+            if (data.reason) {
+              writeCachedAlertReason(cacheKey, alert.id, data.reason);
+              if (!cancelled) {
+                setReasonsMap((prev) => ({ ...prev, [alert.id]: data.reason }));
+              }
+            }
+          }
+        } catch {
+          // Non-critical optional reason; keep math-computed alert visible
+        } finally {
+          inFlightAlertKeys.delete(cacheKey);
+        }
       }
-    });
-  }, [alerts, isAiEnabled, aiOffline]);
+    };
+
+    fetchMissingReasons();
+    return () => {
+      cancelled = true;
+    };
+  }, [alerts, isAiEnabled, aiOffline, dismissedAlerts]);
 
   const handleDismiss = (id: string) => {
     const updated = new Set(dismissedAlerts);

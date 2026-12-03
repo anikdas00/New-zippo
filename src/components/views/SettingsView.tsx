@@ -53,6 +53,7 @@ import { authenticateWithBiometrics } from '../../utils/appLock';
 import { GoogleCalendarCard } from '../GoogleCalendarCard';
 import { CalendarConfirmModal } from '../CalendarConfirmModal';
 import { hasGoogleCalendarToken, markGoogleCalendarTokenExpired } from '../../utils/googleCalendarApi';
+import { getDeviceCalendarState } from '../../utils/calendarSync';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -363,8 +364,12 @@ export function SettingsView() {
       serviceDay !== prevWeeklyDay ||
       serviceTime !== prevWeeklyTime;
 
+    const phoneCalendarActive =
+      Capacitor.isNativePlatform() && getDeviceCalendarState(user?.uid).connected;
+
     if (
       weeklyChanged &&
+      !phoneCalendarActive &&
       profile?.gcalCloudConnected &&
       (profile?.gcalCloudSyncWeekly ?? true)
     ) {
@@ -375,9 +380,9 @@ export function SettingsView() {
           time: serviceTime
         });
       } else {
-        markGoogleCalendarTokenExpired();
+        markGoogleCalendarTokenExpired('Calendar sync paused. Tap to reconnect');
         showToast(
-          'Settings saved. Reconnect Google Calendar to update your weekly event.',
+          'Settings saved. Calendar sync paused — tap to reconnect in Calendar Sync below.',
           'info'
         );
       }

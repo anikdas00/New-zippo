@@ -1035,7 +1035,7 @@ export function DiagnosticsView({ onBack, onNavigateSettings }: DiagnosticsViewP
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-amber-500" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-              Google Calendar Sync
+              Calendar Sync
             </h3>
           </div>
           <span

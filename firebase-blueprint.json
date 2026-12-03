@@ -152,13 +152,20 @@
     },
     "UserSettings": {
       "title": "UserSettings",
-      "description": "Per-user settings documents (layout, parts, or security)",
+      "description": "Per-user settings documents (layout, parts, security, or calendar)",
       "type": "object",
       "properties": {
         "items": { "type": "array" },
         "parts": { "type": "array" },
         "passwordHash": { "type": "string", "maxLength": 256 },
         "passwordSalt": { "type": "string", "maxLength": 128 },
+        "deviceConnected": { "type": "boolean" },
+        "deviceCalendarId": { "type": "string", "maxLength": 256 },
+        "deviceCalendarName": { "type": "string", "maxLength": 256 },
+        "eventMappings": { "type": "array" },
+        "cloudCalendarId": { "type": "string", "maxLength": 256 },
+        "cloudCalendarName": { "type": "string", "maxLength": 256 },
+        "cloudWeeklyEventId": { "type": "string", "maxLength": 256 },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 35 }
       },
       "required": ["updatedAt"]
@@ -191,7 +198,7 @@
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/UserSettings" },
-      "description": "User layout, parts, and security credential settings"
+      "description": "User layout, parts, security credential, and calendar mapping settings"
     }
   }
 }

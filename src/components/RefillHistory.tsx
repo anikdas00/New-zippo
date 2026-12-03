@@ -11,6 +11,8 @@ import {
   FileSpreadsheet,
   Clock
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { RefillRecord } from '../types';
@@ -25,8 +27,10 @@ import {
 } from '../utils/formatters';
 import { saveAndShareFile } from '../lib/exportFile';
 import { hasGoogleCalendarToken } from '../utils/googleCalendarApi';
+import { getDeviceCalendarState } from '../utils/calendarSync';
 
 export function RefillHistory() {
+  const { user } = useAuth();
   const { refills, bottles, editRefill, deleteRefill, profile } = useData();
   const { showToast } = useToast();
   const [isSectionOpen, setIsSectionOpen] = useState(false);
@@ -186,7 +190,10 @@ export function RefillHistory() {
     }
     const newTimestamp = editDate ? new Date(editDate).toISOString() : editingRefill.timestamp;
 
+    const phoneCalendarActive =
+      Capacitor.isNativePlatform() && getDeviceCalendarState(user?.uid).connected;
     const shouldSyncCloud =
+      !phoneCalendarActive &&
       Boolean(profile?.gcalCloudConnected) &&
       Boolean(profile?.gcalCloudSyncRefills || editingRefill.gcalEventId);
 
@@ -202,10 +209,7 @@ export function RefillHistory() {
       }
       await editRefill(editingRefill.id, parsed, newTimestamp, editNotes, true);
       setEditingRefill(null);
-      showToast(
-        'Refill updated. Google Calendar token expired — reconnect in Settings to sync calendar.',
-        'info'
-      );
+      showToast('Refill updated. Calendar sync paused — tap to reconnect in Settings.', 'info');
       return;
     }
 
@@ -423,15 +427,17 @@ export function RefillHistory() {
           isOpen={true}
           onClose={() => setRefillToDelete(null)}
           onConfirm={async () => {
+            const phoneCalendarActive =
+              Capacitor.isNativePlatform() && getDeviceCalendarState(user?.uid).connected;
             const hadCalendarEvent = Boolean(
-              refillToDelete.gcalEventId && profile?.gcalCloudConnected
+              !phoneCalendarActive && refillToDelete.gcalEventId && profile?.gcalCloudConnected
             );
             const hasToken = hasGoogleCalendarToken();
             await deleteRefill(refillToDelete.id, true);
             setRefillToDelete(null);
             if (hadCalendarEvent && !hasToken) {
               showToast(
-                'Refill deleted. Reconnect Google Calendar in Settings to remove its old event.',
+                'Refill deleted. Calendar sync paused — reconnect in Settings to clean up old event.',
                 'info'
               );
             }
@@ -440,7 +446,7 @@ export function RefillHistory() {
           expectedWord="delete"
           summaryLine={
             refillToDelete.gcalEventId && profile?.gcalCloudConnected
-              ? `Delete refill: ${refillToDelete.amountMl} ML on ${formatDateTime(refillToDelete.timestamp)} & remove Google Calendar event`
+              ? `Delete refill: ${refillToDelete.amountMl} ML on ${formatDateTime(refillToDelete.timestamp)} & remove calendar event`
               : `Delete refill: ${refillToDelete.amountMl} ML on ${formatDateTime(refillToDelete.timestamp)}`
           }
           toastMessage="Refill deleted"

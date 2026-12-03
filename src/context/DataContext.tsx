@@ -8,7 +8,7 @@ import {
   updateDoc,
   deleteDoc,
   query,
-  orderBy
+  where
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, testConnection } from '../firebase';
 import { useAuth } from './AuthContext';
@@ -38,6 +38,12 @@ import { initAppLockBackgroundWatcher, registerAppLockListener, authenticateWith
 import {
   syncGoogleCalendarNow,
   syncGoogleCalendarIfDue,
+  getDeviceCalendarState,
+  disconnectGoogleCalendar,
+  registerCalendarMappingPersister,
+  hydrateDeviceCalendarStateFromCloud,
+  serializeEventMappingsForCloud,
+  repairDeviceCalendarEvents,
   type CalendarSyncInput,
   type DeviceCalendarState
 } from '../utils/calendarSync';
@@ -47,8 +53,10 @@ import {
   deleteAllTrackedCloudEvents,
   deleteRefillCloudEvent,
   ensureZippoTrackerCalendar,
+  findMarkedCloudEvents,
   hasGoogleCalendarToken,
   markGoogleCalendarTokenExpired,
+  repairCloudCalendarEvents,
   syncWeeklyServiceCloudEvent,
   upsertRefillCloudEvent
 } from '../utils/googleCalendarApi';
@@ -201,6 +209,8 @@ interface DataContextType {
   importBackupJson: (jsonData: string) => Promise<{ refills: number; bottles: number; lighters: number; services: number }>;
   calendarSyncInput: CalendarSyncInput;
   syncCalendarNow: () => Promise<DeviceCalendarState>;
+  repairDeviceCalendar: () => Promise<{ linkedCount: number; duplicatesRemoved: number; state: DeviceCalendarState }>;
+  repairCloudCalendar: () => Promise<{ linkedCount: number; duplicatesRemoved: number }>;
   connectCloudGoogleCalendar: () => Promise<{ calendarName: string; weeklySynced: boolean; refillsSynced: number }>;
   syncCloudGoogleCalendar: (options?: {
     syncWeekly?: boolean;
@@ -274,6 +284,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [services, setServices] = useState<ServiceRecord[]>([]);
   const [lighters, setLighters] = useState<Lighter[]>([]);
   const [weeklyTasks, setWeeklyTasks] = useState<WeeklyTask[]>([]);
+  const [weeklyTasksLoaded, setWeeklyTasksLoaded] = useState<boolean>(false);
   const [isAppLocked, setIsAppLocked] = useState<boolean>(false);
   const calendarDirtyRef = useRef<boolean>(false);
   const refillsRef = useRef<RefillRecord[]>([]);
@@ -343,11 +354,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setRefills([]);
       setServices([]);
       setLighters([]);
+      setWeeklyTasks([]);
+      setWeeklyTasksLoaded(false);
       setLoading(false);
       return;
     }
 
     setLoading(true);
+    setWeeklyTasksLoaded(false);
     const userId = user.uid;
     const userDocRef = doc(db, 'users', userId);
 
@@ -380,10 +394,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    // 2. Bottles Subcollection
+    // 2. Bottles Subcollection (scoped by userId to satisfy list security rules)
     const bottlesCol = collection(db, 'users', userId, 'bottles');
+    const bottlesQuery = query(bottlesCol, where('userId', '==', userId));
     const unsubBottles = onSnapshot(
-      bottlesCol,
+      bottlesQuery,
       (snap) => {
         const bottleList: FuelBottle[] = [];
         snap.forEach((docSnap) => {
@@ -402,9 +417,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    // 3. Refills Subcollection
+    // 3. Refills Subcollection (scoped by userId; sorted client-side to avoid composite index requirement)
     const refillsCol = collection(db, 'users', userId, 'refills');
-    const refillsQuery = query(refillsCol, orderBy('timestamp', 'desc'));
+    const refillsQuery = query(refillsCol, where('userId', '==', userId));
     const unsubRefills = onSnapshot(
       refillsQuery,
       (snap) => {
@@ -412,6 +427,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         snap.forEach((docSnap) => {
           refillList.push({ id: docSnap.id, ...(docSnap.data() as any) });
         });
+        refillList.sort(
+          (a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()
+        );
+        refillsRef.current = refillList;
         setRefills(refillList);
 
         if (snap.metadata.hasPendingWrites) {
@@ -425,9 +444,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    // 4. Services Subcollection
+    // 4. Services Subcollection (scoped by userId; sorted client-side to avoid composite index requirement)
     const servicesCol = collection(db, 'users', userId, 'services');
-    const servicesQuery = query(servicesCol, orderBy('serviceDate', 'desc'));
+    const servicesQuery = query(servicesCol, where('userId', '==', userId));
     const unsubServices = onSnapshot(
       servicesQuery,
       (snap) => {
@@ -435,6 +454,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         snap.forEach((docSnap) => {
           serviceList.push({ id: docSnap.id, ...(docSnap.data() as any) });
         });
+        serviceList.sort(
+          (a, b) => new Date(b.serviceDate || 0).getTime() - new Date(a.serviceDate || 0).getTime()
+        );
         setServices(serviceList);
         setLoading(false);
 
@@ -469,18 +491,23 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    // 6. Weekly Tasks Subcollection
+    // 6. Weekly Tasks Subcollection (scoped by userId to satisfy list security rules)
     const weeklyTasksCol = collection(db, 'users', userId, 'weekly_tasks');
+    const weeklyTasksQuery = query(weeklyTasksCol, where('userId', '==', userId));
     const unsubWeeklyTasks = onSnapshot(
-      weeklyTasksCol,
+      weeklyTasksQuery,
       (snap) => {
         const taskList: WeeklyTask[] = [];
         snap.forEach((docSnap) => {
           taskList.push({ id: docSnap.id, ...(docSnap.data() as any) });
         });
         setWeeklyTasks(taskList);
+        setWeeklyTasksLoaded(true);
       },
-      (err) => console.warn('Weekly tasks listener warning:', err)
+      (err) => {
+        console.warn('Weekly tasks listener warning:', err);
+        setWeeklyTasksLoaded(true);
+      }
     );
 
     // 7. Parts Document
@@ -498,10 +525,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       (err) => console.warn('Parts listener warning:', err)
     );
 
-    // 8. Lighters Subcollection
+    // 8. Lighters Subcollection (scoped by userId to satisfy list security rules)
     const lightersCol = collection(db, 'users', userId, 'lighters');
+    const lightersQuery = query(lightersCol, where('userId', '==', userId));
     const unsubLighters = onSnapshot(
-      lightersCol,
+      lightersQuery,
       async (snap) => {
         const lighterList: Lighter[] = [];
         snap.forEach((docSnap) => {
@@ -533,7 +561,47 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       (err) => console.warn('Lighters snapshot listener error:', err)
     );
 
+    // 9. Durable Calendar Mapping Settings Document
+    const calendarSettingsRef = doc(db, 'users', userId, 'settings', 'calendar');
+    registerCalendarMappingPersister(async (uid, state) => {
+      if (uid !== userId) return;
+      const cleanMappings = serializeEventMappingsForCloud(state.eventMap).map((entry) => ({
+        key: String(entry.key).slice(0, 128),
+        eventId: String(entry.eventId).slice(0, 256),
+        title: String(entry.title || 'Zippo Tracker Event').slice(0, 256),
+        startDate: Number(entry.startDate) || 0,
+        endDate: Number(entry.endDate) || 0,
+        isAllDay: Boolean(entry.isAllDay),
+        dateKey: String(entry.dateKey || '').slice(0, 32),
+        calendarId: String(entry.calendarId || '').slice(0, 256),
+        calendarName: String(entry.calendarName || '').slice(0, 256),
+        alertsEnabled: Boolean(entry.alertsEnabled)
+      }));
+      await setDoc(
+        calendarSettingsRef,
+        {
+          deviceConnected: Boolean(state.connected),
+          deviceCalendarId: String(state.calendarId || '').slice(0, 256),
+          deviceCalendarName: String(state.calendarName || '').slice(0, 256),
+          eventMappings: cleanMappings,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
+    });
+
+    const unsubCalendarSettings = onSnapshot(
+      calendarSettingsRef,
+      (snap) => {
+        if (snap.exists()) {
+          hydrateDeviceCalendarStateFromCloud(userId, snap.data() as any);
+        }
+      },
+      (err) => console.warn('Calendar settings listener warning:', err)
+    );
+
     return () => {
+      registerCalendarMappingPersister(null);
       unsubProfile();
       unsubBottles();
       unsubRefills();
@@ -542,6 +610,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       unsubWeeklyTasks();
       unsubParts();
       unsubLighters();
+      unsubCalendarSettings();
     };
   }, [user]);
 
@@ -654,12 +723,27 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     try {
       setSyncStatus('syncing');
       await setDoc(doc(db, 'users', user.uid, 'refills', refillId), newRefill);
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}/refills/${refillId}`);
+    }
 
-      // Sync new refill to Google Calendar ("Zippo Tracker") if enabled
-      if (profile?.gcalCloudConnected && profile?.gcalCloudCalendarId && profile?.gcalCloudSyncRefills) {
-        if (hasGoogleCalendarToken()) {
+    // Never block logging a refill on calendar errors or slow API calls: run Cloud sync detached in background
+    // and skip Cloud API if Phone Device Calendar is already handling sync so events are never duplicated.
+    const phoneCalendarActive =
+      Capacitor.isNativePlatform() && getDeviceCalendarState(user.uid).connected;
+    if (
+      !phoneCalendarActive &&
+      profile?.gcalCloudConnected &&
+      profile?.gcalCloudCalendarId &&
+      profile?.gcalCloudSyncRefills
+    ) {
+      if (hasGoogleCalendarToken()) {
+        const cloudCalId = profile.gcalCloudCalendarId;
+        const uid = user.uid;
+        void (async () => {
           try {
-            const eventId = await upsertRefillCloudEvent(profile.gcalCloudCalendarId, newRefill);
+            const eventId = await upsertRefillCloudEvent(cloudCalId, newRefill);
             if (eventId) {
               refillsRef.current = refillsRef.current.map((r) =>
                 r.id === refillId ? { ...r, gcalEventId: eventId } : r
@@ -667,24 +751,20 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               setRefills((prev) =>
                 prev.map((r) => (r.id === refillId ? { ...r, gcalEventId: eventId } : r))
               );
-              await updateDoc(doc(db, 'users', user.uid, 'refills', refillId), {
+              await updateDoc(doc(db, 'users', uid, 'refills', refillId), {
                 gcalEventId: eventId
               }).catch(() => {});
-              await updateDoc(doc(db, 'users', user.uid), {
+              await updateDoc(doc(db, 'users', uid), {
                 gcalCloudLastSyncedAt: new Date().toISOString()
               }).catch(() => {});
             }
           } catch (calErr) {
-            console.warn('Google Calendar add refill sync warning:', calErr);
+            console.warn('Google Calendar add refill sync warning (non-blocking):', calErr);
           }
-        } else {
-          markGoogleCalendarTokenExpired();
-        }
+        })();
+      } else {
+        markGoogleCalendarTokenExpired('Calendar sync paused. Tap to reconnect');
       }
-
-      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}/refills/${refillId}`);
     }
 
     return refillId;
@@ -709,8 +789,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
     const cleanTimestamp = parsedTime.toISOString();
     const cleanNotes = typeof notes === 'string' ? notes.trim().slice(0, 500) : '';
-    const existingRefill = refills.find((r) => r.id === id);
+    const existingRefill = refillsRef.current.find((r) => r.id === id) || refills.find((r) => r.id === id);
     calendarDirtyRef.current = true;
+    refillsRef.current = refillsRef.current.map((r) =>
+      r.id === id ? { ...r, amountMl: cleanMl, timestamp: cleanTimestamp, notes: cleanNotes } : r
+    );
     setRefills((prev) =>
       prev.map((r) =>
         r.id === id ? { ...r, amountMl: cleanMl, timestamp: cleanTimestamp, notes: cleanNotes } : r
@@ -718,58 +801,67 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     );
     triggerHaptic('light');
 
+    const nowIso = new Date().toISOString();
     try {
       setSyncStatus('syncing');
-      const nowIso = new Date().toISOString();
       await updateDoc(doc(db, 'users', user.uid, 'refills', id), {
         amountMl: cleanMl,
         timestamp: cleanTimestamp,
         notes: cleanNotes,
         updatedAt: nowIso
       });
-
-      if (
-        syncCloudCalendar &&
-        profile?.gcalCloudConnected &&
-        profile?.gcalCloudCalendarId &&
-        (profile?.gcalCloudSyncRefills || existingRefill?.gcalEventId)
-      ) {
-        if (hasGoogleCalendarToken()) {
-          try {
-            const updatedRecord: RefillRecord = {
-              ...(existingRefill || {
-                id,
-                userId: user.uid,
-                bottleId: activeBottle?.id || 'unassigned',
-                bottleName: activeBottle ? `Bottle #${activeBottle.bottleNumber}` : 'Default Bottle'
-              }),
-              amountMl,
-              timestamp,
-              notes: notes || ''
-            };
-            const eventId = await upsertRefillCloudEvent(profile.gcalCloudCalendarId, updatedRecord);
-            if (eventId && eventId !== existingRefill?.gcalEventId) {
-              setRefills((prev) =>
-                prev.map((r) => (r.id === id ? { ...r, gcalEventId: eventId } : r))
-              );
-              await updateDoc(doc(db, 'users', user.uid, 'refills', id), {
-                gcalEventId: eventId
-              }).catch(() => {});
-            }
-            await updateDoc(doc(db, 'users', user.uid), {
-              gcalCloudLastSyncedAt: nowIso
-            }).catch(() => {});
-          } catch (calErr) {
-            console.warn('Google Calendar edit refill sync warning:', calErr);
-          }
-        } else {
-          markGoogleCalendarTokenExpired();
-        }
-      }
-
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/refills/${id}`);
+    }
+
+    const phoneCalendarActive =
+      Capacitor.isNativePlatform() && getDeviceCalendarState(user.uid).connected;
+    if (
+      syncCloudCalendar &&
+      !phoneCalendarActive &&
+      profile?.gcalCloudConnected &&
+      profile?.gcalCloudCalendarId &&
+      (profile?.gcalCloudSyncRefills || existingRefill?.gcalEventId)
+    ) {
+      if (hasGoogleCalendarToken()) {
+        const cloudCalId = profile.gcalCloudCalendarId;
+        const uid = user.uid;
+        const updatedRecord: RefillRecord = {
+          ...(existingRefill || {
+            id,
+            userId: uid,
+            bottleId: activeBottle?.id || 'unassigned',
+            bottleName: activeBottle ? `Bottle #${activeBottle.bottleNumber}` : 'Default Bottle'
+          }),
+          amountMl: cleanMl,
+          timestamp: cleanTimestamp,
+          notes: cleanNotes
+        };
+        void (async () => {
+          try {
+            const eventId = await upsertRefillCloudEvent(cloudCalId, updatedRecord);
+            if (eventId && eventId !== existingRefill?.gcalEventId) {
+              refillsRef.current = refillsRef.current.map((r) =>
+                r.id === id ? { ...r, gcalEventId: eventId } : r
+              );
+              setRefills((prev) =>
+                prev.map((r) => (r.id === id ? { ...r, gcalEventId: eventId } : r))
+              );
+              await updateDoc(doc(db, 'users', uid, 'refills', id), {
+                gcalEventId: eventId
+              }).catch(() => {});
+            }
+            await updateDoc(doc(db, 'users', uid), {
+              gcalCloudLastSyncedAt: nowIso
+            }).catch(() => {});
+          } catch (calErr) {
+            console.warn('Google Calendar edit refill sync warning (non-blocking):', calErr);
+          }
+        })();
+      } else {
+        markGoogleCalendarTokenExpired('Calendar sync paused. Tap to reconnect');
+      }
     }
   };
 
@@ -784,30 +876,34 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     try {
       setSyncStatus('syncing');
       await deleteDoc(doc(db, 'users', user.uid, 'refills', id));
-
-      if (
-        syncCloudCalendar &&
-        existingRefill?.gcalEventId &&
-        profile?.gcalCloudConnected &&
-        profile?.gcalCloudCalendarId
-      ) {
-        if (hasGoogleCalendarToken()) {
-          try {
-            await deleteRefillCloudEvent(profile.gcalCloudCalendarId, existingRefill.gcalEventId);
-            await updateDoc(doc(db, 'users', user.uid), {
-              gcalCloudLastSyncedAt: new Date().toISOString()
-            }).catch(() => {});
-          } catch (calErr) {
-            console.warn('Google Calendar delete refill sync warning:', calErr);
-          }
-        } else {
-          markGoogleCalendarTokenExpired();
-        }
-      }
-
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/refills/${id}`);
+    }
+
+    if (
+      syncCloudCalendar &&
+      existingRefill?.gcalEventId &&
+      profile?.gcalCloudConnected &&
+      profile?.gcalCloudCalendarId
+    ) {
+      if (hasGoogleCalendarToken()) {
+        const cloudCalId = profile.gcalCloudCalendarId;
+        const eventIdToDelete = existingRefill.gcalEventId;
+        const uid = user.uid;
+        void (async () => {
+          try {
+            await deleteRefillCloudEvent(cloudCalId, eventIdToDelete);
+            await updateDoc(doc(db, 'users', uid), {
+              gcalCloudLastSyncedAt: new Date().toISOString()
+            }).catch(() => {});
+          } catch (calErr) {
+            console.warn('Google Calendar delete refill sync warning (non-blocking):', calErr);
+          }
+        })();
+      } else {
+        markGoogleCalendarTokenExpired('Calendar sync paused. Tap to reconnect');
+      }
     }
   };
 
@@ -1030,7 +1126,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   // Weekly Service Task Lifecycle & Sync
   useEffect(() => {
-    if (!user) return;
+    if (!user || !weeklyTasksLoaded) return;
     if (profile?.weeklyServiceEnabled === false) return;
 
     const { week, year } = getWeekNumber(new Date());
@@ -1132,7 +1228,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         } catch (e) {}
       }
     });
-  }, [user, profile?.weeklyServiceEnabled, profile?.weeklyServiceDay, profile?.weeklyServiceTime]);
+  }, [user, weeklyTasksLoaded, profile?.weeklyServiceEnabled, profile?.weeklyServiceDay, profile?.weeklyServiceTime]);
 
   // Derived current weekly task
   const currentWeeklyTask = useMemo<WeeklyTask | null>(() => {
@@ -1820,45 +1916,53 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return syncGoogleCalendarNow(latestCalendarSyncInputRef.current);
   };
 
-  const syncCloudGoogleCalendar = async (options?: {
-    syncWeekly?: boolean;
-    syncRefills?: boolean;
-    overrideWeeklyEnabled?: boolean;
-    overrideWeeklyDay?: number;
-    overrideWeeklyTime?: string;
+  const repairDeviceCalendar = async (): Promise<{
+    linkedCount: number;
+    duplicatesRemoved: number;
+    state: DeviceCalendarState;
+  }> => {
+    return repairDeviceCalendarEvents(latestCalendarSyncInputRef.current);
+  };
+
+  const runFullCloudSyncPass = async (params: {
+    calendarId: string;
+    calendarName: string;
+    syncWeekly: boolean;
+    syncRefills: boolean;
+    weeklyServiceEnabled: boolean;
+    weeklyServiceDay: number;
+    weeklyServiceTime: string;
     removeRefillEvents?: boolean;
   }): Promise<{ weeklySynced: boolean; refillsSynced: number; refillsRemoved: number }> => {
     if (!user) throw new Error('Must be signed in.');
 
-    const { calendarId, calendarName } = await ensureZippoTrackerCalendar(
-      profile?.gcalCloudCalendarId
-    );
-
-    const weeklyToggle = options?.syncWeekly ?? (profile?.gcalCloudSyncWeekly ?? true);
-    const serviceEnabled = options?.overrideWeeklyEnabled ?? (profile?.weeklyServiceEnabled ?? true);
-    const serviceDay = options?.overrideWeeklyDay ?? (profile?.weeklyServiceDay ?? 6);
-    const serviceTime = options?.overrideWeeklyTime ?? (profile?.weeklyServiceTime || '10:00');
-    const wantWeeklyEvent = weeklyToggle && serviceEnabled;
+    const { calendarId, calendarName, syncWeekly, syncRefills } = params;
+    const prefetchedEvents = await findMarkedCloudEvents(calendarId);
+    const wantWeeklyEvent = syncWeekly && params.weeklyServiceEnabled;
 
     const nextWeeklyEventId = await syncWeeklyServiceCloudEvent({
       calendarId,
       existingEventId: profile?.gcalCloudWeeklyEventId,
       enabled: wantWeeklyEvent,
-      weeklyServiceDay: serviceDay,
-      weeklyServiceTime: serviceTime,
-      currentWeeklyTask
+      weeklyServiceDay: params.weeklyServiceDay,
+      weeklyServiceTime: params.weeklyServiceTime,
+      currentWeeklyTask,
+      prefetchedEvents
     });
 
-    const wantRefills = options?.syncRefills ?? (profile?.gcalCloudSyncRefills ?? false);
     let refillsSynced = 0;
     let refillsRemoved = 0;
+    const activeRefillIds = new Set(refills.map((r) => r.id));
 
-    if (wantRefills) {
+    if (syncRefills) {
       for (const refill of refills) {
-        const eventId = await upsertRefillCloudEvent(calendarId, refill);
+        const eventId = await upsertRefillCloudEvent(calendarId, refill, prefetchedEvents);
         if (eventId) {
           refillsSynced++;
           if (eventId !== refill.gcalEventId) {
+            refillsRef.current = refillsRef.current.map((r) =>
+              r.id === refill.id ? { ...r, gcalEventId: eventId } : r
+            );
             setRefills((prev) =>
               prev.map((r) => (r.id === refill.id ? { ...r, gcalEventId: eventId } : r))
             );
@@ -1868,11 +1972,25 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           }
         }
       }
-    } else if (options?.removeRefillEvents) {
+
+      // Clean up any stale marked cloud refill events whose refill was deleted while sync was paused
+      for (const ev of prefetchedEvents) {
+        if (!ev.id) continue;
+        const desc = ev.description || '';
+        const match = desc.match(/Event Key:\s*refill:([^\s\n]+)/);
+        if (match && match[1] && !activeRefillIds.has(match[1].trim())) {
+          await deleteRefillCloudEvent(calendarId, ev.id).catch(() => {});
+          refillsRemoved++;
+        }
+      }
+    } else if (params.removeRefillEvents) {
       for (const refill of refills) {
         if (refill.gcalEventId) {
           await deleteRefillCloudEvent(calendarId, refill.gcalEventId);
           refillsRemoved++;
+          refillsRef.current = refillsRef.current.map((r) =>
+            r.id === refill.id ? { ...r, gcalEventId: '' } : r
+          );
           setRefills((prev) =>
             prev.map((r) => (r.id === refill.id ? { ...r, gcalEventId: '' } : r))
           );
@@ -1889,16 +2007,53 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       gcalCloudCalendarId: calendarId,
       gcalCloudCalendarName: calendarName,
       gcalCloudWeeklyEventId: nextWeeklyEventId || '',
-      gcalCloudSyncWeekly: weeklyToggle,
-      gcalCloudSyncRefills: wantRefills,
+      gcalCloudSyncWeekly: syncWeekly,
+      gcalCloudSyncRefills: syncRefills,
       gcalCloudLastSyncedAt: nowIso
     });
+
+    await setDoc(
+      doc(db, 'users', user.uid, 'settings', 'calendar'),
+      {
+        cloudCalendarId: calendarId.slice(0, 256),
+        cloudCalendarName: calendarName.slice(0, 256),
+        cloudWeeklyEventId: (nextWeeklyEventId || '').slice(0, 256),
+        updatedAt: nowIso
+      },
+      { merge: true }
+    ).catch(() => {});
 
     return {
       weeklySynced: Boolean(nextWeeklyEventId),
       refillsSynced,
       refillsRemoved
     };
+  };
+
+  const syncCloudGoogleCalendar = async (options?: {
+    syncWeekly?: boolean;
+    syncRefills?: boolean;
+    overrideWeeklyEnabled?: boolean;
+    overrideWeeklyDay?: number;
+    overrideWeeklyTime?: string;
+    removeRefillEvents?: boolean;
+  }): Promise<{ weeklySynced: boolean; refillsSynced: number; refillsRemoved: number }> => {
+    if (!user) throw new Error('Must be signed in.');
+
+    const { calendarId, calendarName } = await ensureZippoTrackerCalendar(
+      profile?.gcalCloudCalendarId
+    );
+
+    return runFullCloudSyncPass({
+      calendarId,
+      calendarName,
+      syncWeekly: options?.syncWeekly ?? (profile?.gcalCloudSyncWeekly ?? true),
+      syncRefills: options?.syncRefills ?? (profile?.gcalCloudSyncRefills ?? false),
+      weeklyServiceEnabled: options?.overrideWeeklyEnabled ?? (profile?.weeklyServiceEnabled ?? true),
+      weeklyServiceDay: options?.overrideWeeklyDay ?? (profile?.weeklyServiceDay ?? 6),
+      weeklyServiceTime: options?.overrideWeeklyTime ?? (profile?.weeklyServiceTime || '10:00'),
+      removeRefillEvents: options?.removeRefillEvents
+    });
   };
 
   const connectCloudGoogleCalendar = async (): Promise<{
@@ -1909,57 +2064,85 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (!user) throw new Error('Must be signed in.');
     await connectGoogleCalendarOAuth(user.email);
 
+    // Never create the same events in both places: disable Phone Device sync if active on Android
+    if (Capacitor.isNativePlatform() && getDeviceCalendarState(user.uid).connected) {
+      await disconnectGoogleCalendar(user.uid).catch(() => {});
+    }
+
     const { calendarId, calendarName } = await ensureZippoTrackerCalendar(
       profile?.gcalCloudCalendarId
     );
 
-    const weeklyToggle = profile?.gcalCloudSyncWeekly ?? true;
-    const serviceEnabled = profile?.weeklyServiceEnabled ?? true;
-    const wantWeeklyEvent = weeklyToggle && serviceEnabled;
-
-    const nextWeeklyEventId = await syncWeeklyServiceCloudEvent({
+    // Run a full re-sync right after reconnect
+    const res = await runFullCloudSyncPass({
       calendarId,
-      existingEventId: profile?.gcalCloudWeeklyEventId,
-      enabled: wantWeeklyEvent,
+      calendarName,
+      syncWeekly: profile?.gcalCloudSyncWeekly ?? true,
+      syncRefills: profile?.gcalCloudSyncRefills ?? false,
+      weeklyServiceEnabled: profile?.weeklyServiceEnabled ?? true,
       weeklyServiceDay: profile?.weeklyServiceDay ?? 6,
-      weeklyServiceTime: profile?.weeklyServiceTime || '10:00',
-      currentWeeklyTask
+      weeklyServiceTime: profile?.weeklyServiceTime || '10:00'
     });
 
-    let refillsSynced = 0;
-    const wantRefills = profile?.gcalCloudSyncRefills ?? false;
-    if (wantRefills) {
-      for (const refill of refills) {
-        const eventId = await upsertRefillCloudEvent(calendarId, refill);
-        if (eventId) {
-          refillsSynced++;
-          if (eventId !== refill.gcalEventId) {
-            setRefills((prev) =>
-              prev.map((r) => (r.id === refill.id ? { ...r, gcalEventId: eventId } : r))
-            );
-            await updateDoc(doc(db, 'users', user.uid, 'refills', refill.id), {
-              gcalEventId: eventId
-            }).catch(() => {});
-          }
-        }
+    return {
+      calendarName,
+      weeklySynced: res.weeklySynced,
+      refillsSynced: res.refillsSynced
+    };
+  };
+
+  const repairCloudCalendar = async (): Promise<{
+    linkedCount: number;
+    duplicatesRemoved: number;
+  }> => {
+    if (!user) throw new Error('Must be signed in.');
+    if (!hasGoogleCalendarToken()) {
+      markGoogleCalendarTokenExpired('Calendar sync paused. Tap to reconnect');
+      throw new Error('Calendar sync paused. Tap to reconnect');
+    }
+
+    const { calendarId, calendarName } = await ensureZippoTrackerCalendar(
+      profile?.gcalCloudCalendarId
+    );
+    const result = await repairCloudCalendarEvents(calendarId, refills);
+
+    for (const refill of refills) {
+      const mappedId = result.refillEventMap[refill.id];
+      if (mappedId && mappedId !== refill.gcalEventId) {
+        refillsRef.current = refillsRef.current.map((r) =>
+          r.id === refill.id ? { ...r, gcalEventId: mappedId } : r
+        );
+        setRefills((prev) =>
+          prev.map((r) => (r.id === refill.id ? { ...r, gcalEventId: mappedId } : r))
+        );
+        await updateDoc(doc(db, 'users', user.uid, 'refills', refill.id), {
+          gcalEventId: mappedId
+        }).catch(() => {});
       }
     }
 
     const nowIso = new Date().toISOString();
     await updateProfileSettings({
-      gcalCloudConnected: true,
       gcalCloudCalendarId: calendarId,
       gcalCloudCalendarName: calendarName,
-      gcalCloudWeeklyEventId: nextWeeklyEventId || '',
-      gcalCloudSyncWeekly: weeklyToggle,
-      gcalCloudSyncRefills: wantRefills,
+      ...(result.weeklyEventId ? { gcalCloudWeeklyEventId: result.weeklyEventId } : {}),
       gcalCloudLastSyncedAt: nowIso
     });
 
+    await setDoc(
+      doc(db, 'users', user.uid, 'settings', 'calendar'),
+      {
+        cloudCalendarId: calendarId.slice(0, 256),
+        cloudCalendarName: calendarName.slice(0, 256),
+        ...(result.weeklyEventId ? { cloudWeeklyEventId: result.weeklyEventId.slice(0, 256) } : {}),
+        updatedAt: nowIso
+      },
+      { merge: true }
+    ).catch(() => {});
+
     return {
-      calendarName,
-      weeklySynced: Boolean(nextWeeklyEventId),
-      refillsSynced
+      linkedCount: result.linkedCount,
+      duplicatesRemoved: result.duplicatesRemoved
     };
   };
 
@@ -1975,6 +2158,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       );
       for (const refill of refills) {
         if (refill.gcalEventId) {
+          refillsRef.current = refillsRef.current.map((r) =>
+            r.id === refill.id ? { ...r, gcalEventId: '' } : r
+          );
           setRefills((prev) =>
             prev.map((r) => (r.id === refill.id ? { ...r, gcalEventId: '' } : r))
           );
@@ -2200,6 +2386,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         importBackupJson,
         calendarSyncInput,
         syncCalendarNow,
+        repairDeviceCalendar,
+        repairCloudCalendar,
         connectCloudGoogleCalendar,
         syncCloudGoogleCalendar,
         disconnectCloudGoogleCalendar

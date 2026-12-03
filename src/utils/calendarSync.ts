@@ -144,6 +144,85 @@ function notifyStateListeners() {
   });
 }
 
+export type CalendarMappingPersister = (
+  uid: string,
+  state: DeviceCalendarState
+) => Promise<void> | void;
+
+let cloudMappingPersister: CalendarMappingPersister | null = null;
+let suppressCloudPersist = false;
+
+export function registerCalendarMappingPersister(
+  persister: CalendarMappingPersister | null
+): void {
+  cloudMappingPersister = persister;
+}
+
+export function serializeEventMappingsForCloud(
+  eventMap: Record<string, TrackedCalendarEvent>
+): TrackedCalendarEvent[] {
+  return Object.values(eventMap || {})
+    .filter((entry) => entry && typeof entry.key === 'string' && typeof entry.eventId === 'string')
+    .sort((a, b) => (b.startDate || 0) - (a.startDate || 0))
+    .slice(0, 300);
+}
+
+export function hydrateDeviceCalendarStateFromCloud(
+  uid: string | null | undefined,
+  cloudData?: {
+    deviceConnected?: boolean;
+    deviceCalendarId?: string;
+    deviceCalendarName?: string;
+    eventMappings?: TrackedCalendarEvent[];
+  } | null
+): DeviceCalendarState {
+  const local = getDeviceCalendarState(uid);
+  if (!uid || !cloudData) return local;
+
+  const cloudMap: Record<string, TrackedCalendarEvent> = {};
+  for (const item of cloudData.eventMappings || []) {
+    if (item && typeof item.key === 'string' && typeof item.eventId === 'string') {
+      cloudMap[item.key] = item;
+    }
+  }
+
+  const hasLocalEntries = Object.keys(local.eventMap || {}).length > 0;
+  const hasCloudEntries = Object.keys(cloudMap).length > 0;
+
+  // Restore missing keys / calendar selection if app data was cleared locally
+  const mergedMap = hasCloudEntries ? { ...cloudMap, ...local.eventMap } : local.eventMap;
+  const mergedCalendarId = local.calendarId || cloudData.deviceCalendarId || '';
+  const mergedCalendarName = local.calendarName || cloudData.deviceCalendarName || '';
+  const mergedConnected = local.calendarId
+    ? local.connected
+    : Boolean(cloudData.deviceConnected && mergedCalendarId);
+
+  const changed =
+    mergedCalendarId !== local.calendarId ||
+    mergedCalendarName !== local.calendarName ||
+    mergedConnected !== local.connected ||
+    (!hasLocalEntries && hasCloudEntries) ||
+    Object.keys(mergedMap).length !== Object.keys(local.eventMap || {}).length;
+
+  if (!changed) return local;
+
+  const nextState: DeviceCalendarState = {
+    ...local,
+    connected: mergedConnected,
+    calendarId: mergedCalendarId,
+    calendarName: mergedCalendarName,
+    eventMap: mergedMap,
+    lastSyncCount: Object.keys(mergedMap).length
+  };
+
+  suppressCloudPersist = true;
+  try {
+    return saveDeviceCalendarState(uid, nextState);
+  } finally {
+    suppressCloudPersist = false;
+  }
+}
+
 export function saveDeviceCalendarState(
   uid: string | null | undefined,
   state: DeviceCalendarState
@@ -160,12 +239,24 @@ export function saveDeviceCalendarState(
     }
   }
   notifyStateListeners();
+  if (uid && cloudMappingPersister && !suppressCloudPersist) {
+    try {
+      void Promise.resolve(cloudMappingPersister(uid, normalized)).catch(() => {});
+    } catch {
+      // Never block caller on background persistence error
+    }
+  }
   return normalized;
 }
 
 export function setCalendarLastError(uid: string | null | undefined, message: string | null): void {
   const current = getDeviceCalendarState(uid);
-  saveDeviceCalendarState(uid, { ...current, lastError: message });
+  suppressCloudPersist = true;
+  try {
+    saveDeviceCalendarState(uid, { ...current, lastError: message });
+  } finally {
+    suppressCloudPersist = false;
+  }
 }
 
 export function getCalendarToggleDefaults(profile?: Partial<UserProfile> | null) {
@@ -356,7 +447,7 @@ export function computeDesiredCalendarEvents(
         key,
         kind: 'weekly',
         title,
-        notes: `Open Zippo Refill Tracker for the checklist\n\n${CALENDAR_MARKER}`,
+        notes: `Open Zippo Refill Tracker for the checklist\nEvent Key: ${key}\n${CALENDAR_MARKER}`,
         startDate: startMs,
         endDate: startMs + 30 * 60 * 1000,
         isAllDay: false,
@@ -383,7 +474,7 @@ export function computeDesiredCalendarEvents(
           key: curKey,
           kind: 'weekly',
           title: isDone ? '✅ Zippo service: done' : `🧽 Zippo service: ${currentWeeklyTask.focus}`,
-          notes: `Open Zippo Refill Tracker for the checklist\n\n${CALENDAR_MARKER}`,
+          notes: `Open Zippo Refill Tracker for the checklist\nEvent Key: ${curKey}\n${CALENDAR_MARKER}`,
           startDate: existingCur.startDate,
           endDate: existingCur.endDate,
           isAllDay: false,
@@ -406,11 +497,12 @@ export function computeDesiredCalendarEvents(
       const m = forecast.date.getMonth();
       const d = forecast.date.getDate();
       const { startDate, endDate } = makeAllDayTimestamps(y, m, d);
+      const key = `bottle:${activeBottle.id}`;
       desired.push({
-        key: `bottle:${activeBottle.id}`,
+        key,
         kind: 'bottle',
         title: `⛽ Bottle #${forecast.bottleNumber} expected to run out`,
-        notes: `Estimated from recent refill usage.\n\n${CALENDAR_MARKER}`,
+        notes: `Estimated from recent refill usage.\nEvent Key: ${key}\n${CALENDAR_MARKER}`,
         startDate,
         endDate,
         isAllDay: true,
@@ -439,11 +531,12 @@ export function computeDesiredCalendarEvents(
       const d = dueDate.getDate();
       const { startDate, endDate } = makeAllDayTimestamps(y, m, d);
       const label = PART_LABELS[part.id];
+      const key = `part:${part.id}`;
       desired.push({
-        key: `part:${part.id}`,
+        key,
         kind: 'part',
         title: `🔧 Replace ${label}`,
-        notes: `Maintenance reminder from Zippo Refill Tracker.\n\n${CALENDAR_MARKER}`,
+        notes: `Maintenance reminder from Zippo Refill Tracker.\nEvent Key: ${key}\n${CALENDAR_MARKER}`,
         startDate,
         endDate,
         isAllDay: true,
@@ -463,11 +556,12 @@ export function computeDesiredCalendarEvents(
       const startDateObj = new Date(refill.timestamp);
       const startMs = startDateObj.getTime();
       if (isNaN(startMs)) continue;
+      const key = `refill:${refill.id}`;
       desired.push({
-        key: `refill:${refill.id}`,
+        key,
         kind: 'refill',
         title: `⛽ Refilled ${refill.amountMl} ML`,
-        notes: `Logged refill.\n\n${CALENDAR_MARKER}`,
+        notes: `Logged refill.\nRefill ID: ${refill.id}\nEvent Key: ${key}\n${CALENDAR_MARKER}`,
         startDate: startMs,
         endDate: startMs + 5 * 60 * 1000,
         isAllDay: false,
@@ -599,7 +693,7 @@ export async function fetchWritableCalendars(userEmail?: string | null): Promise
 }
 
 // ------------------------------------------------------------------
-// Native Sync Execution (Serialized Queue + Deduplication)
+// Native Sync Execution (Serialized Queue + Marker Deduplication)
 // ------------------------------------------------------------------
 
 let syncQueuePromise: Promise<DeviceCalendarState> = Promise.resolve({
@@ -607,13 +701,54 @@ let syncQueuePromise: Promise<DeviceCalendarState> = Promise.resolve({
   eventMap: {}
 });
 
-function enqueueCalendarOp(task: () => Promise<DeviceCalendarState>): Promise<DeviceCalendarState> {
+function enqueueCalendarOp<T>(task: () => Promise<T>): Promise<T> {
   const next = syncQueuePromise.then(task, task);
-  syncQueuePromise = next.catch((e) => {
-    console.warn('Calendar sync queue error:', e);
-    return { ...DEFAULT_DEVICE_STATE, eventMap: {} };
-  });
+  syncQueuePromise = next.then(
+    () => ({ ...DEFAULT_DEVICE_STATE, eventMap: {} }),
+    () => ({ ...DEFAULT_DEVICE_STATE, eventMap: {} })
+  );
   return next;
+}
+
+export function extractDeviceEventKey(
+  ev: CalendarEvent,
+  activeBottleId?: string | null
+): string | null {
+  const notes = ev.notes || '';
+  if (!notes.includes(CALENDAR_MARKER)) return null;
+
+  const explicitKeyMatch = notes.match(/Event Key:\s*([^\s\r\n]+)/i);
+  if (explicitKeyMatch?.[1]) {
+    return explicitKeyMatch[1].trim();
+  }
+
+  const refillIdMatch = notes.match(/Refill ID:\s*([^\s\r\n]+)/i);
+  if (refillIdMatch?.[1]) {
+    return `refill:${refillIdMatch[1].trim()}`;
+  }
+
+  const title = (ev.title || '').trim();
+  const lower = title.toLowerCase();
+
+  if (lower.startsWith('🧽 zippo service:') || lower.startsWith('✅ zippo service:')) {
+    const startD = new Date(ev.startDate);
+    if (!isNaN(startD.getTime())) {
+      const { week, year } = getIsoWeekNumber(startD);
+      return `weekly:${year}_w${week}`;
+    }
+  }
+
+  if (lower.includes('expected to run out') && activeBottleId) {
+    return `bottle:${activeBottleId}`;
+  }
+
+  for (const [partId, label] of Object.entries(PART_LABELS)) {
+    if (lower === `🔧 replace ${label}` || lower.includes(`replace ${label}`)) {
+      return `part:${partId}`;
+    }
+  }
+
+  return null;
 }
 
 function doesExistingEventMatchDesired(
@@ -621,10 +756,22 @@ function doesExistingEventMatchDesired(
   desired: DesiredCalendarEvent
 ): boolean {
   if (!ev.notes || !ev.notes.includes(CALENDAR_MARKER)) return false;
+
+  // 1. Exact key match in notes (works even when title/date/ML was edited)
+  const extractedKey = extractDeviceEventKey(ev);
+  if (extractedKey && extractedKey === desired.key) {
+    return true;
+  }
+
+  // 2. Legacy refill timestamp match
+  if (desired.kind === 'refill' && (ev.title || '').toLowerCase().includes('refill')) {
+    return Math.abs(ev.startDate - desired.startDate) <= 60 * 1000;
+  }
+
+  // 3. Fallback exact title & date match
   if ((ev.title || '').trim() !== desired.title.trim()) return false;
   if (Boolean(ev.isAllDay) !== desired.isAllDay) return false;
   if (desired.isAllDay) {
-    // Compare UTC/local calendar dates closely (within 12h covers timezone differences)
     return Math.abs(ev.startDate - desired.startDate) <= 12 * 3600 * 1000;
   }
   return Math.abs(ev.startDate - desired.startDate) <= 60 * 1000;
@@ -643,6 +790,75 @@ async function safeDeleteEventById(eventId: string): Promise<void> {
     }
     throw err;
   }
+}
+
+async function findAllMarkedEventsOnPhone(
+  startDate: number,
+  endDate: number
+): Promise<CalendarEvent[]> {
+  try {
+    const found = await Calendar.findEvents({
+      notes: CALENDAR_MARKER,
+      startDate,
+      endDate
+    });
+    return (found.events || []).filter((ev) => (ev.notes || '').includes(CALENDAR_MARKER));
+  } catch {
+    return [];
+  }
+}
+
+async function modifyOrReplaceDeviceEvent(
+  existing: CalendarEvent,
+  desired: DesiredCalendarEvent,
+  targetCalendarId: string,
+  targetCalendarName: string | undefined,
+  alertsEnabled: boolean
+): Promise<string | null> {
+  const reminderOpts = computeReminderMinutes(desired, alertsEnabled);
+  const exactEventOnTargetCalendar = !existing.calendarId || existing.calendarId === targetCalendarId;
+
+  if (exactEventOnTargetCalendar && existing.title) {
+    try {
+      await Calendar.modifyEvent({
+        filter: {
+          title: existing.title,
+          notes: CALENDAR_MARKER,
+          startDate: existing.startDate - (existing.isAllDay ? 43200000 : 60000),
+          endDate: (existing.endDate || existing.startDate) + (existing.isAllDay ? 43200000 : 60000),
+          ...(targetCalendarName ? { calendarName: targetCalendarName } : {})
+        },
+        newEvent: {
+          title: desired.title,
+          notes: desired.notes,
+          startDate: desired.startDate,
+          endDate: desired.endDate,
+          isAllDay: desired.isAllDay,
+          ...(alertsEnabled
+            ? reminderOpts
+            : { firstReminderMinutes: null as unknown as number })
+        }
+      });
+      if (existing.id) return existing.id;
+    } catch {
+      // Fall back to safe replace below
+    }
+  }
+
+  if (existing.id) {
+    await safeDeleteEventById(existing.id).catch(() => {});
+  }
+
+  const created = await Calendar.createEvent({
+    calendarId: targetCalendarId,
+    title: desired.title,
+    notes: desired.notes,
+    startDate: desired.startDate,
+    endDate: desired.endDate,
+    isAllDay: desired.isAllDay,
+    ...reminderOpts
+  });
+  return created.id || null;
 }
 
 export async function syncGoogleCalendarNow(input: CalendarSyncInput): Promise<DeviceCalendarState> {
@@ -683,7 +899,8 @@ export async function syncGoogleCalendarNow(input: CalendarSyncInput): Promise<D
         }
       }
 
-      // 2. Prefetch existing [Zippo Refill Tracker] events on this calendar for dedup & existence checks
+      // 2. Prefetch ALL [Zippo Refill Tracker] events across calendars on this phone
+      //    so we never create a duplicate in another calendar or lose track of existing marked events.
       const minDesiredStart = desiredList.reduce(
         (min, item) => Math.min(min, item.startDate),
         Date.now() - 180 * 86400000
@@ -693,30 +910,10 @@ export async function syncGoogleCalendarNow(input: CalendarSyncInput): Promise<D
         Date.now() + 365 * 86400000
       );
 
-      let prefetchedEvents: CalendarEvent[] = [];
-      try {
-        const found = await Calendar.findEvents({
-          notes: CALENDAR_MARKER,
-          startDate: minDesiredStart - 24 * 3600 * 1000,
-          endDate: maxDesiredEnd + 24 * 3600 * 1000,
-          ...(state.calendarName ? { calendarName: state.calendarName } : {})
-        });
-        prefetchedEvents = found.events || [];
-      } catch {
-        // Retry without calendarName in case displayName vs name differs slightly
-        try {
-          const found = await Calendar.findEvents({
-            notes: CALENDAR_MARKER,
-            startDate: minDesiredStart - 24 * 3600 * 1000,
-            endDate: maxDesiredEnd + 24 * 3600 * 1000
-          });
-          prefetchedEvents = (found.events || []).filter(
-            (ev) => !ev.calendarId || ev.calendarId === state.calendarId
-          );
-        } catch {
-          prefetchedEvents = [];
-        }
-      }
+      const allPhoneMarkedEvents = await findAllMarkedEventsOnPhone(
+        minDesiredStart - 24 * 3600 * 1000,
+        maxDesiredEnd + 24 * 3600 * 1000
+      );
 
       // 3. Create or update desired events
       for (const item of desiredList) {
@@ -733,90 +930,104 @@ export async function syncGoogleCalendarNow(input: CalendarSyncInput): Promise<D
               existing.isAllDay === item.isAllDay;
           const sameAlerts = Boolean(existing.alertsEnabled) === alertsEnabled;
 
-          const presentInPhone = prefetchedEvents.some(
-            (ev) => ev.id === existing.eventId && (ev.notes || '').includes(CALENDAR_MARKER)
+          const matchedOnPhone = allPhoneMarkedEvents.find(
+            (ev) => ev.id === existing.eventId
           );
 
-          if (sameCalendar && sameTitle && sameDate && sameAlerts && presentInPhone) {
+          if (sameCalendar && sameTitle && sameDate && sameAlerts && matchedOnPhone) {
             continue;
           }
 
-          if (sameCalendar && presentInPhone) {
-            // Try clean in-place modify first when only 1 event matches exact filter
-            const matchingByFilter = prefetchedEvents.filter(
-              (ev) =>
-                ev.title === existing.title &&
-                Math.abs(ev.startDate - existing.startDate) <= (existing.isAllDay ? 43200000 : 60000)
+          if (matchedOnPhone) {
+            const targetCalId = matchedOnPhone.calendarId || state.calendarId;
+            const targetCalName =
+              targetCalId === state.calendarId ? state.calendarName : undefined;
+            const updatedId = await modifyOrReplaceDeviceEvent(
+              matchedOnPhone,
+              item,
+              targetCalId,
+              targetCalName,
+              alertsEnabled
             );
-            let modified = false;
-            if (matchingByFilter.length === 1 && matchingByFilter[0].id === existing.eventId) {
-              try {
-                await Calendar.modifyEvent({
-                  filter: {
-                    title: existing.title,
-                    notes: CALENDAR_MARKER,
-                    startDate: existing.startDate - (existing.isAllDay ? 43200000 : 60000),
-                    endDate: existing.endDate + (existing.isAllDay ? 43200000 : 60000),
-                    ...(state.calendarName ? { calendarName: state.calendarName } : {})
-                  },
-                  newEvent: {
-                    title: item.title,
-                    notes: item.notes,
-                    startDate: item.startDate,
-                    endDate: item.endDate,
-                    isAllDay: item.isAllDay,
-                    ...(alertsEnabled
-                      ? reminderOpts
-                      : { firstReminderMinutes: null as unknown as number })
-                  }
-                });
-                nextEventMap[item.key] = {
-                  key: item.key,
-                  eventId: existing.eventId,
-                  title: item.title,
-                  startDate: item.startDate,
-                  endDate: item.endDate,
-                  isAllDay: item.isAllDay,
-                  dateKey: item.dateKey,
-                  calendarId: state.calendarId,
-                  calendarName: state.calendarName,
-                  alertsEnabled
-                };
-                modified = true;
-              } catch {
-                modified = false;
-              }
+            if (updatedId) {
+              nextEventMap[item.key] = {
+                key: item.key,
+                eventId: updatedId,
+                title: item.title,
+                startDate: item.startDate,
+                endDate: item.endDate,
+                isAllDay: item.isAllDay,
+                dateKey: item.dateKey,
+                calendarId: targetCalId,
+                calendarName: targetCalName || existing.calendarName,
+                alertsEnabled
+              };
+              continue;
             }
-
-            if (modified) continue;
           }
 
-          // Fallback: delete old tracked event cleanly and recreate below
-          await safeDeleteEventById(existing.eventId);
+          // Fallback: delete stale reference cleanly before checking/recreating
+          await safeDeleteEventById(existing.eventId).catch(() => {});
           delete nextEventMap[item.key];
         }
 
-        // Deduplicate against prefetched phone calendar events (e.g., synced from another phone)
-        const duplicateOnPhone = prefetchedEvents.find((ev) =>
+        // ALWAYS check for an existing event with [Zippo Refill Tracker] marker on the phone before creating
+        const existingMarked = allPhoneMarkedEvents.find((ev) =>
           doesExistingEventMatchDesired(ev, item)
         );
-        if (duplicateOnPhone && duplicateOnPhone.id) {
-          nextEventMap[item.key] = {
-            key: item.key,
-            eventId: duplicateOnPhone.id,
-            title: item.title,
-            startDate: item.startDate,
-            endDate: item.endDate,
-            isAllDay: item.isAllDay,
-            dateKey: item.dateKey,
-            calendarId: state.calendarId,
-            calendarName: state.calendarName,
+        if (existingMarked && existingMarked.id) {
+          const sameTitle = (existingMarked.title || '').trim() === item.title.trim();
+          const sameStart = item.isAllDay
+            ? Math.abs(existingMarked.startDate - item.startDate) <= 12 * 3600 * 1000
+            : Math.abs(existingMarked.startDate - item.startDate) <= 60 * 1000;
+          const hasKeyInNotes = (existingMarked.notes || '').includes(`Event Key: ${item.key}`);
+
+          const targetCalId = existingMarked.calendarId || state.calendarId;
+          const targetCalName =
+            targetCalId === state.calendarId ? state.calendarName : undefined;
+
+          if (sameTitle && sameStart && hasKeyInNotes) {
+            nextEventMap[item.key] = {
+              key: item.key,
+              eventId: existingMarked.id,
+              title: item.title,
+              startDate: item.startDate,
+              endDate: item.endDate,
+              isAllDay: item.isAllDay,
+              dateKey: item.dateKey,
+              calendarId: targetCalId,
+              calendarName: targetCalName,
+              alertsEnabled
+            };
+            continue;
+          }
+
+          // Update existing marked event in-place instead of creating a duplicate
+          const updatedId = await modifyOrReplaceDeviceEvent(
+            existingMarked,
+            item,
+            targetCalId,
+            targetCalName,
             alertsEnabled
-          };
+          );
+          if (updatedId) {
+            nextEventMap[item.key] = {
+              key: item.key,
+              eventId: updatedId,
+              title: item.title,
+              startDate: item.startDate,
+              endDate: item.endDate,
+              isAllDay: item.isAllDay,
+              dateKey: item.dateKey,
+              calendarId: targetCalId,
+              calendarName: targetCalName,
+              alertsEnabled
+            };
+          }
           continue;
         }
 
-        // Create new event
+        // Create new event when no matching marked event exists
         const created = await Calendar.createEvent({
           calendarId: state.calendarId,
           title: item.title,
@@ -858,6 +1069,111 @@ export async function syncGoogleCalendarNow(input: CalendarSyncInput): Promise<D
         lastError: msg
       });
     }
+  });
+}
+
+export async function repairDeviceCalendarEvents(input: CalendarSyncInput): Promise<{
+  linkedCount: number;
+  duplicatesRemoved: number;
+  state: DeviceCalendarState;
+}> {
+  return enqueueCalendarOp(async () => {
+    const state = getDeviceCalendarState(input.uid);
+    if (!Capacitor.isNativePlatform()) {
+      return { linkedCount: 0, duplicatesRemoved: 0, state };
+    }
+
+    const perm = await requestCalendarPermissionsAccess();
+    if (!perm.granted) {
+      const next = saveDeviceCalendarState(input.uid, {
+        ...state,
+        lastError: 'Calendar read/write permission is required to repair events.'
+      });
+      return { linkedCount: 0, duplicatesRemoved: 0, state: next };
+    }
+
+    const now = Date.now();
+    const markedEvents = await findAllMarkedEventsOnPhone(
+      now - 365 * 86400000,
+      now + 730 * 86400000
+    );
+
+    const desiredList = computeDesiredCalendarEvents(input, state.eventMap);
+    const desiredByKey = new Map(desiredList.map((d) => [d.key, d]));
+    const grouped = new Map<string, CalendarEvent[]>();
+
+    for (const ev of markedEvents) {
+      if (!ev.id) continue;
+      let key = extractDeviceEventKey(ev, input.activeBottle?.id);
+      if (!key) {
+        // Fallback match against desired events or refills
+        const matchedDesired = desiredList.find((d) => doesExistingEventMatchDesired(ev, d));
+        if (matchedDesired) {
+          key = matchedDesired.key;
+        } else if ((ev.title || '').toLowerCase().includes('refill')) {
+          const matchedRefill = input.refills.find(
+            (r) => Math.abs(new Date(r.timestamp).getTime() - ev.startDate) <= 60 * 1000
+          );
+          if (matchedRefill) key = `refill:${matchedRefill.id}`;
+        }
+      }
+      if (!key) continue;
+
+      const list = grouped.get(key) || [];
+      list.push(ev);
+      grouped.set(key, list);
+    }
+
+    const rebuiltMap: Record<string, TrackedCalendarEvent> = {};
+    let duplicatesRemoved = 0;
+
+    for (const [key, list] of grouped.entries()) {
+      // Prefer event in chosen calendar, otherwise keep the first found
+      const sorted = [...list].sort((a, b) => {
+        const aChosen = a.calendarId === state.calendarId ? 0 : 1;
+        const bChosen = b.calendarId === state.calendarId ? 0 : 1;
+        return aChosen - bChosen;
+      });
+      const canonical = sorted[0];
+      if (!canonical?.id) continue;
+
+      const desired = desiredByKey.get(key);
+      const startDate = canonical.startDate;
+      const startD = new Date(startDate);
+      rebuiltMap[key] = {
+        key,
+        eventId: canonical.id,
+        title: desired?.title || canonical.title || 'Zippo Tracker Event',
+        startDate,
+        endDate: canonical.endDate || startDate + 30 * 60 * 1000,
+        isAllDay: Boolean(canonical.isAllDay),
+        dateKey: desired?.dateKey || toLocalDateKey(isNaN(startD.getTime()) ? new Date() : startD),
+        calendarId: canonical.calendarId || state.calendarId,
+        calendarName: state.calendarName,
+        alertsEnabled: getCalendarToggleDefaults(input.profile).alerts
+      };
+
+      for (let i = 1; i < sorted.length; i++) {
+        const dup = sorted[i];
+        if (!dup?.id || dup.id === canonical.id) continue;
+        await safeDeleteEventById(dup.id).catch(() => {});
+        duplicatesRemoved++;
+      }
+    }
+
+    const nextState = saveDeviceCalendarState(input.uid, {
+      ...state,
+      eventMap: rebuiltMap,
+      lastSyncedAt: new Date().toISOString(),
+      lastSyncCount: Object.keys(rebuiltMap).length,
+      lastError: null
+    });
+
+    return {
+      linkedCount: Object.keys(rebuiltMap).length,
+      duplicatesRemoved,
+      state: nextState
+    };
   });
 }
 
